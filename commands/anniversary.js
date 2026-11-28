@@ -112,12 +112,12 @@ async function anniversaryCommand(sock, from, msg) {
             }, { quoted: msg });
         } catch (e) { /* banner fail ho to aage barho */ }
 
-        // Anniversary video — party poster ki animated film
+        // Anniversary story video — owner ki apni video (ek saal ki kahani)
         try {
             const video = Buffer.from(videoBase64, 'base64');
             await sock.sendMessage(from, {
                 video,
-                caption: '🎬 *Aur ab... Chanda ke liye ek chhoti si film!* 🍿💖\nGirti confetti, jhoomte balloons — bilkul hamari kahani ki tarah rang-birangi ✨'
+                caption: '🎬 *Hamari Ek Saal Ki Kahani...* 💖\nMahina dar mahina, lamha ba lamha — 29 November tak ka khoobsurat safar 🌙✨'
             }, { quoted: msg });
         } catch (e) { /* video fail ho to aage barho */ }
 
