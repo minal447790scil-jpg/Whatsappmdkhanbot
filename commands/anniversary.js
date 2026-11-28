@@ -1,8 +1,9 @@
 // .anniversary — Chanda ke liye surprise anniversary celebration
 // Anniversary: 29 November (pehli anniversary 29 Nov 2026)
-// Flow: reaction -> mazaydaar shuruaat (drumroll + Love Meter + reveal)
-//       -> pehle saal ke lamhe (numbers) -> text banner
-//       -> photo banner -> Certificate of Love (sirf pehli anniversary par)
+// Flow: reaction -> mazaydaar shuruaat (tease + drumroll + Love Meter + reveal + confetti)
+//       -> pehle saal ke lamhe (numbers) -> text banner (Pehla Saal)
+//       -> photo banner -> party banner -> cake banner -> Certificate of Love
+// Party/cake/certificate aur lamhon wali ginti pehli anniversary ki khaas edition hain.
 const images = require('../lib/anniversaryBanner');
 
 const FIRST_ANNIVERSARY_YEAR = 2026; // 29 Nov 2026 = 1st anniversary
@@ -39,7 +40,9 @@ async function anniversaryCommand(sock, from, msg) {
     const { key } = await sock.sendMessage(from, { text: '🚨 *Ruko ruko ruko...* aaj ka din koi aam din NAHI hai! 😍' }, { quoted: msg });
     const edit = async text => { await sock.sendMessage(from, { text, edit: key }).catch(() => {}); };
 
-    // Mazaydaar shuruaat: drumroll -> Love Meter -> reveal
+    // Mazaydaar shuruaat: tease -> drumroll -> Love Meter -> reveal -> confetti
+    await wait(600);
+    await edit('👀 *Koi hai... jo aaj bohat, bohat khaas hai...*');
     await wait(600);
     await edit('🥁 *Drumroll please...* 🥁🥁🥁');
     const meter = [
@@ -54,6 +57,8 @@ async function anniversaryCommand(sock, from, msg) {
     }
     await wait(600);
     await edit(`🎉 *Kyunki aaj hai...* 💖 *CHANDA ki ${ord} ANNIVERSARY!* 💖 🎉`);
+    await wait(500);
+    await edit('🎊🎉🎊🎉🎊🎉🎊');
 
     // Pehle saal ke lamhe — sirf pehli anniversary ki khaas peshkash
     if (isFirst) {
@@ -77,11 +82,11 @@ async function anniversaryCommand(sock, from, msg) {
         `┃ 🌙 *CHANDA* 🌙\n` +
         `┃ 🎉 *Happy ${ord} Anniversary!*\n` +
         `┃ 📅 *29 November*\n` +
-        `┃ 💫 *Ek aur saal, tumhare saath*\n` +
+        `┃ 💫 *${isFirst ? 'Pehla Saal' : 'Ek aur saal'}, tumhare saath*\n` +
         `╰━━━━━━━━━━━━━━━━━━┈⊷`;
     await edit(banner);
 
-    // Photo banner
+    // Photo banner (golden poster)
     const caption =
         `💖 *Happy ${ord} Anniversary, Chanda!* 💖\n\n` +
         `🌙 Tum woh chaand ho jiski roshni se\n` +
@@ -96,8 +101,25 @@ async function anniversaryCommand(sock, from, msg) {
         await sock.sendMessage(from, { text: caption }, { quoted: msg }).catch(() => {});
     }
 
-    // Certificate of Love — pehli anniversary ki khaas edition
+    // Pehli anniversary ke extra banners: party + cake
     if (isFirst) {
+        try {
+            const party = Buffer.from(images.party, 'base64');
+            await sock.sendMessage(from, {
+                image: party,
+                caption: '🎉 *Party to banti hai!* 🎈\nPehla saal, pehli party — sirf Chanda ke naam! 🥳'
+            }, { quoted: msg });
+        } catch (e) { /* banner fail ho to aage barho */ }
+
+        try {
+            const cake = Buffer.from(images.cake, 'base64');
+            await sock.sendMessage(from, {
+                image: cake,
+                caption: '🎂 *One Year Of Us* 💖\nPehli candle bujhao aur ek wish mango, Chanda — meri har wish tumse shuru hoti hai ✨'
+            }, { quoted: msg });
+        } catch (e) { /* banner fail ho to aage barho */ }
+
+        // Certificate of Love — aakhir mein, sab se khaas
         try {
             const cert = Buffer.from(images.certificate, 'base64');
             await sock.sendMessage(from, {
