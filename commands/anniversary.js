@@ -2,9 +2,10 @@
 // Anniversary: 29 November (pehli anniversary 29 Nov 2026)
 // Flow: reaction -> mazaydaar shuruaat (tease + drumroll + Love Meter + reveal + confetti)
 //       -> pehle saal ke lamhe (numbers) -> text banner (Pehla Saal)
-//       -> photo banner -> party banner -> cake banner -> Certificate of Love
+//       -> photo banner -> party banner -> anniversary video -> cake banner -> Certificate of Love
 // Party/cake/certificate aur lamhon wali ginti pehli anniversary ki khaas edition hain.
 const images = require('../lib/anniversaryBanner');
+const videoBase64 = require('../lib/anniversaryVideo');
 
 const FIRST_ANNIVERSARY_YEAR = 2026; // 29 Nov 2026 = 1st anniversary
 
@@ -110,6 +111,15 @@ async function anniversaryCommand(sock, from, msg) {
                 caption: '🎉 *Party to banti hai!* 🎈\nPehla saal, pehli party — sirf Chanda ke naam! 🥳'
             }, { quoted: msg });
         } catch (e) { /* banner fail ho to aage barho */ }
+
+        // Anniversary video — party poster ki animated film
+        try {
+            const video = Buffer.from(videoBase64, 'base64');
+            await sock.sendMessage(from, {
+                video,
+                caption: '🎬 *Aur ab... Chanda ke liye ek chhoti si film!* 🍿💖\nGirti confetti, jhoomte balloons — bilkul hamari kahani ki tarah rang-birangi ✨'
+            }, { quoted: msg });
+        } catch (e) { /* video fail ho to aage barho */ }
 
         try {
             const cake = Buffer.from(images.cake, 'base64');
