@@ -45,6 +45,7 @@ const commands = {
     tagall: require('./commands/tagall'),
     hidetag: require('./commands/hidetag'),
 ping: require('./commands/ping'),
+anniversary: require('./commands/anniversary'),
 owner: require('./commands/owner'),
 private: require('./commands/private'),
 public: require('./commands/public'),
@@ -1269,6 +1270,10 @@ await this.sock.sendMessage(from, {
                                 
                                 case 'ping':
     await commands.ping(this.sock, from, msg);
+    break;
+
+case 'anniversary':
+    await commands.anniversary(this.sock, from, msg);
     break;
 
 
