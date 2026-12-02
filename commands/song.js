@@ -142,9 +142,14 @@ Example:
             WEB_EMBEDDED: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
             TV_EMBEDDED: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
         };
-        const yt = await getYt();
         let audioBuf = null;
         let mime = "audio/mp4";
+        // If YouTube strips the formats for the reused session (its
+        // anti-bot escalation after sustained automated traffic — every
+        // client suddenly returns "no audio formats"), run the whole
+        // race once more on a FRESH session before giving up.
+        for (let round = 0; round < 2 && !audioBuf; round++) {
+            const yt = await getYt(round === 1);
         for (const client of ["VISIONOS", "ANDROID_VR", "IOS", "YTMUSIC_ANDROID"]) {
             try {
                 const info = await yt.getBasicInfo(videoId, { client });
@@ -211,6 +216,8 @@ Example:
             } catch (e) {
                 console.log("[SONG] client", client, "failed:", e.message);
             }
+        }
+            if (!audioBuf) console.log("[SONG] round", round + 1, "ended with no audio");
         }
 
         if (!audioBuf) {
