@@ -97,7 +97,7 @@ async function fetchViaSoundCloud(query, ytTitle, ytSeconds) {
     for (const q of queries) {
         try {
             const search = await axios.get("https://api-v2.soundcloud.com/search/tracks", {
-                params: { q, client_id: cid, limit: 10 },
+                params: { q, client_id: cid, limit: 25 },
                 headers: ua, timeout: 20000
             });
             for (const t of (search.data && search.data.collection) || []) {
@@ -128,7 +128,7 @@ async function fetchViaSoundCloud(query, ytTitle, ytSeconds) {
     }
     scored.sort((a, b) => b.score - a.score);
 
-    for (const { t, trans, score, hits } of scored.slice(0, 6)) {
+    for (const { t, trans, score, hits } of scored.slice(0, 10)) {
         if (hits < 2 || score < 0.45) {
             console.log("[SONG] soundcloud: no confident match (best:", t.title, ", score", score.toFixed(2) + ")");
             break;
@@ -413,9 +413,41 @@ Example:
         let audioBuf = null;
         let mime = "audio/mp4";
 
-        // First try SoundCloud — a different catalogue entirely, no
-        // YouTube involved.
+        // Quick YouTube check first: one shot at VISIONOS, the client
+        // that worked before the block. If YouTube is still refusing
+        // this server it answers within about a second and SoundCloud
+        // below takes over; when the block lifts, songs come from
+        // YouTube again with no further change needed.
         try {
+            const yt0 = await getYt();
+            const info0 = await yt0.getBasicInfo(videoId, { client: "VISIONOS" });
+            const fmts0 = ((info0.streaming_data && info0.streaming_data.adaptive_formats) || [])
+                .filter((f) => (f.mime_type || "").startsWith("audio/"));
+            if (fmts0.length) {
+                const stream = await info0.download({ type: "audio", quality: "best", format: "mp4" });
+                const collect = (async () => {
+                    const chunks = [];
+                    for await (const c of stream) chunks.push(Buffer.from(c));
+                    return Buffer.concat(chunks);
+                })();
+                const buf = await Promise.race([
+                    collect,
+                    new Promise((_, rej) => setTimeout(() => rej(new Error("quick try timeout")), 45000))
+                ]);
+                if (buf.length > 10000) {
+                    audioBuf = buf;
+                    mime = "audio/mp4";
+                    console.log("[SONG] audio via youtube quick try,", buf.length, "bytes");
+                }
+            } else {
+                console.log("[SONG] youtube quick try: no formats (still blocked)");
+            }
+        } catch (e) {
+            console.log("[SONG] youtube quick try failed:", e.message);
+        }
+
+        // Then SoundCloud — a different catalogue entirely.
+        if (!audioBuf) try {
             const sc = await fetchViaSoundCloud(query, title, ytSeconds);
             if (sc) {
                 audioBuf = sc.buf;
