@@ -90,13 +90,23 @@ Example:
             );
         }
 
-        // Audio stream URL. The default WEB client now returns formats with
-        // no URL at all ("No valid URL to decipher"), so ask Innertube as a
-        // mobile/TV client instead — those still carry decipherable audio
-        // URLs. Try clients in order; prefer mp4 (m4a) audio, then any audio.
-        let audioUrl = null;
+        // Audio download. YouTube gates every Innertube client differently
+        // (WEB returns formats with no URL at all; an IOS URL 403s when it is
+        // fetched without the iOS app's User-Agent; TV_EMBEDDED often reports
+        // the video unavailable), so try clients in order and, per client,
+        // first the library's own downloader, then a direct fetch of the
+        // deciphered URL with that client's User-Agent, until one attempt
+        // returns real audio bytes.
+        const CLIENT_UA = {
+            IOS: "com.google.ios.youtube/20.11.6 (iPhone10,4; U; CPU iOS 16_7_7 like Mac OS X)",
+            ANDROID: "com.google.android.youtube/21.03.36(Linux; U; Android 16; en_US; SM-S908E Build/TP1A.220624.014) gzip",
+            TV: "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version",
+            WEB_EMBEDDED: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            TV_EMBEDDED: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        };
+        let audioBuf = null;
         let mime = "audio/mp4";
-        for (const client of ["ANDROID", "TV_EMBEDDED", "IOS"]) {
+        for (const client of ["IOS", "ANDROID", "TV", "WEB_EMBEDDED", "TV_EMBEDDED"]) {
             try {
                 const info = await yt.getBasicInfo(video.video_id, { client });
                 const formats = (info.streaming_data?.adaptive_formats || [])
@@ -106,42 +116,68 @@ Example:
                         const bm = (b.mime_type || "").startsWith("audio/mp4") ? 0 : 1;
                         return am - bm || (b.bitrate || 0) - (a.bitrate || 0);
                     });
-                for (const f of formats) {
+                if (!formats.length) {
+                    console.log("[SONG] client", client, ": no audio formats");
+                    continue;
+                }
+                mime = (formats[0].mime_type || "audio/mp4").split(";")[0].trim();
+                // 1) The library's own downloader (client-consistent request).
+                try {
+                    const stream = await info.download({ type: "audio", quality: "best", format: "mp4" });
+                    const collect = (async () => {
+                        const chunks = [];
+                        for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+                        return Buffer.concat(chunks);
+                    })();
+                    const buf = await Promise.race([
+                        collect,
+                        new Promise((_, rej) => setTimeout(() => rej(new Error("library download timeout")), 90000))
+                    ]);
+                    if (buf.length > 10000) {
+                        audioBuf = buf;
+                        console.log("[SONG] audio via", client, "library download,", buf.length, "bytes");
+                        break;
+                    }
+                    console.log("[SONG] client", client, ": library download too small:", buf.length);
+                } catch (e) {
+                    console.log("[SONG] client", client, "library download failed:", e.message);
+                }
+                // 2) Direct fetch of the deciphered URL with the client's UA.
+                for (const f of formats.slice(0, 2)) {
                     try {
                         const url = await f.decipher(yt.session.player);
-                        if (url) {
-                            audioUrl = url;
-                            // mime_type looks like 'audio/mp4; codecs="..."'.
+                        if (!url) continue;
+                        const resp = await axios.get(url, {
+                            responseType: "arraybuffer",
+                            timeout: 180000,
+                            headers: { "User-Agent": CLIENT_UA[client], Range: "bytes=0-" }
+                        });
+                        if (resp.data && resp.data.byteLength > 10000) {
+                            audioBuf = Buffer.from(resp.data);
                             mime = (f.mime_type || "audio/mp4").split(";")[0].trim();
+                            console.log("[SONG] audio via", client, "direct fetch,", audioBuf.length, "bytes");
                             break;
                         }
-                    } catch (_) { /* try the next format */ }
+                    } catch (e) {
+                        console.log("[SONG] client", client, "direct fetch failed:", e.response?.status || e.message);
+                    }
                 }
-                if (audioUrl) {
-                    console.log("[SONG] audio via client:", client, mime);
-                    break;
-                }
-                console.log("[SONG] client", client, ": no usable audio URL");
+                if (audioBuf) break;
             } catch (e) {
                 console.log("[SONG] client", client, "failed:", e.message);
             }
         }
 
-        if (!audioUrl) {
+        if (!audioBuf) {
             throw new Error("No audio URL found");
         }
-
-        const audio = await axios.get(audioUrl, {
-            responseType: "arraybuffer",
-            timeout: 180000
-        });
 
         const ext = mime === "audio/webm" ? "webm" : mime === "audio/mpeg" ? "mp3" : "m4a";
 
         await sock.sendMessage(
             chatId,
             {
-                audio: Buffer.from(audio.data),
+                audio: audioBuf,
                 mimetype: mime,
                 fileName: `${title}.${ext}`,
                 ptt: false,
