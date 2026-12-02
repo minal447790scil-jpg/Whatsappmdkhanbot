@@ -21,6 +21,39 @@ function getYt(fresh = false) {
     return ytPromise;
 }
 
+// The HLS downloads are fragmented-MP4 pieces joined together; the
+// joined file is complete but some players (WhatsApp included) misread
+// its duration. A stream-copy remux (no re-encode, no quality change)
+// rewrites it as a standard m4a every player reads correctly.
+async function remuxToM4a(buf) {
+    try {
+        const { execFile } = require("child_process");
+        const os = require("os");
+        const path = require("path");
+        const fsp = require("fs").promises;
+        const ffmpegPath = require("ffmpeg-static");
+        if (!ffmpegPath) return buf;
+        const id = "sc-" + Date.now() + "-" + Math.floor(Math.random() * 1e6);
+        const inFile = path.join(os.tmpdir(), id + ".in");
+        const outFile = path.join(os.tmpdir(), id + ".m4a");
+        await fsp.writeFile(inFile, buf);
+        await new Promise((resolve, reject) => {
+            execFile(ffmpegPath, ["-y", "-i", inFile, "-vn", "-c", "copy", outFile], { timeout: 60000 }, (err) => (err ? reject(err) : resolve()));
+        });
+        const out = await fsp.readFile(outFile);
+        fsp.unlink(inFile).catch(() => {});
+        fsp.unlink(outFile).catch(() => {});
+        if (out.length > 50000) {
+            console.log("[SONG] remuxed to clean m4a,", out.length, "bytes");
+            return out;
+        }
+        return buf;
+    } catch (e) {
+        console.log("[SONG] remux failed, sending raw:", e.message);
+        return buf;
+    }
+}
+
 // SoundCloud: a non-YouTube catalogue that carries most Desi indie
 // tracks (Khasara included). Uses SoundCloud's public web client_id —
 // scraped from their site, the same one every browser gets — against
@@ -133,9 +166,10 @@ async function fetchViaSoundCloud(query, ytTitle, ytSeconds) {
                 const seg = await axios.get(partUrl, { responseType: "arraybuffer", headers: ua, timeout: 30000 });
                 chunks.push(Buffer.from(seg.data));
             }
-            const buf = Buffer.concat(chunks);
-            if (buf.length > 50000) {
+            const raw = Buffer.concat(chunks);
+            if (raw.length > 50000) {
                 console.log("[SONG] soundcloud match:", t.title, "(score", score.toFixed(2) + ")");
+                const buf = await remuxToM4a(raw);
                 return { buf, mime: "audio/mp4" };
             }
         } catch (e) {
