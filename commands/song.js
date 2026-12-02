@@ -46,7 +46,7 @@ async function fetchViaDistube(videoId) {
 // Fallback source: the JioSaavn catalogue (via the public saavn API,
 // which fetches from its own servers). Most songs this bot is asked
 // for — Pakistani/Indian tracks — are on JioSaavn in 320kbps quality.
-async function fetchSaavnAudio(query) {
+async function fetchSaavnAudioOnce(query) {
     const res = await axios.get("https://saavn.sumit.co/api/search/songs", {
         params: { query },
         timeout: 20000
@@ -71,6 +71,38 @@ async function fetchSaavnAudio(query) {
         return null;
     }
     return { buf, mime: "audio/mp4" };
+}
+
+// Saavn API 429 (rate limit) deti hai: ruk kar dobara try, aur saaf query bhi try.
+async function fetchSaavnAudio(query) {
+    const clean = query
+        .replace(/\(.*?\)|\[.*?\]/g, " ")
+        .replace(/\b(lyrics?|official|video|audio|song|full)\b/gi, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+    const variants = [query];
+    if (clean && clean !== query) variants.push(clean);
+    let lastErr = null;
+    for (const q of variants) {
+        for (let attempt = 0; attempt < 3; attempt++) {
+            try {
+                const r = await fetchSaavnAudioOnce(q);
+                if (r) return r;
+                break;
+            } catch (e) {
+                lastErr = e;
+                const st = e.response && e.response.status;
+                console.log("[SONG] saavn retry", attempt + 1, "status:", st || e.message);
+                if (!st || st === 429 || st >= 500) {
+                    await new Promise((res) => setTimeout(res, 2000 * (attempt + 1)));
+                    continue;
+                }
+                break;
+            }
+        }
+    }
+    if (lastErr) throw lastErr;
+    return null;
 }
 
 function getText(message) {
