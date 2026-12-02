@@ -127,7 +127,7 @@ async function fetchViaSoundCloud(query, ytTitle, ytSeconds) {
     }
     scored.sort((a, b) => b.score - a.score);
 
-    for (const { t, trans, score, hits } of scored.slice(0, 4)) {
+    for (const { t, trans, score, hits } of scored.slice(0, 6)) {
         if (hits < 2 || score < 0.45) {
             console.log("[SONG] soundcloud: no confident match (best:", t.title, ", score", score.toFixed(2) + ")");
             break;
@@ -142,6 +142,13 @@ async function fetchViaSoundCloud(query, ytTitle, ytSeconds) {
             if ((chosen.format && chosen.format.protocol) === "progressive") {
                 const resp = await axios.get(mediaUrl, { responseType: "arraybuffer", headers: ua, timeout: 60000 });
                 const buf = Buffer.from(resp.data);
+                // Major-label tracks are often preview-only (~30s) on
+                // SoundCloud — a full song can't be this small.
+                const trackSecs = (t.duration || 0) / 1000;
+                if (trackSecs > 60 && buf.length < trackSecs * 8000) {
+                    console.log("[SONG] soundcloud: preview-sized file, skipping:", t.title);
+                    continue;
+                }
                 if (buf.length > 50000) {
                     console.log("[SONG] soundcloud match:", t.title, "(score", score.toFixed(2) + ")");
                     return { buf, mime: "audio/mpeg" };
@@ -152,6 +159,19 @@ async function fetchViaSoundCloud(query, ytTitle, ytSeconds) {
             // (init segment first when present) and concatenate.
             const pl = await axios.get(mediaUrl, { headers: ua, timeout: 20000 });
             const lines = String(pl.data).split("\n").map((l) => l.trim()).filter(Boolean);
+            // Preview check: if the playlist's total segment time is far
+            // below the track's real duration, this upload is a ~30s
+            // preview (common for major-label songs) — skip it and try
+            // the next candidate instead of sending a cut song.
+            const trackSecs = (t.duration || 0) / 1000;
+            const playlistSecs = lines.reduce((acc, l) => {
+                const m = l.match(/#EXTINF:([\d.]+)/);
+                return acc + (m ? parseFloat(m[1]) : 0);
+            }, 0);
+            if (trackSecs > 60 && playlistSecs > 0 && playlistSecs < trackSecs * 0.7) {
+                console.log("[SONG] soundcloud: preview-only track, skipping:", t.title, "(" + Math.round(playlistSecs) + "s of " + Math.round(trackSecs) + "s)");
+                continue;
+            }
             const base = mediaUrl.slice(0, mediaUrl.lastIndexOf("/") + 1);
             const abs = (u) => (u.startsWith("http") ? u : base + u);
             const parts = [];
