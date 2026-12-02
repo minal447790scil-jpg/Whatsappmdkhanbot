@@ -200,7 +200,7 @@ Example:
         // First try the page-based downloader — a different surface
         // from the Innertube API YouTube is currently stripping.
         try {
-            const d = await fetchViaDistube(video.id);
+            const d = await fetchViaDistube(videoId);
             audioBuf = d.buf;
             mime = d.mime;
             console.log("[SONG] audio via distube,", d.buf.length, "bytes");
