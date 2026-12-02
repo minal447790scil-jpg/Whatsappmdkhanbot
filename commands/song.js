@@ -119,9 +119,10 @@ async function fetchViaSoundCloud(query, ytTitle, ytSeconds) {
         let score = hits / target.length;
         if (BAD.some((b) => titleLow.includes(b)) && !BAD.some((b) => String(query).toLowerCase().includes(b))) score -= 0.35;
         if (ytSeconds && t.duration) {
-            const diff = Math.abs(t.duration / 1000 - ytSeconds);
-            if (diff <= 20) score += 0.1;
-            else if (diff > 90) score -= 0.25;
+            const ratio = (t.duration / 1000) / ytSeconds;
+            if (ratio >= 0.9 && ratio <= 1.15) score += 0.1;
+            else if (ratio < 0.8) score -= 0.5; // short upload — not the full song
+            else if (ratio > 1.6) score -= 0.3; // loops / compilations
         }
         scored.push({ t, trans, score, hits });
     }
@@ -143,9 +144,11 @@ async function fetchViaSoundCloud(query, ytTitle, ytSeconds) {
                 const resp = await axios.get(mediaUrl, { responseType: "arraybuffer", headers: ua, timeout: 60000 });
                 const buf = Buffer.from(resp.data);
                 // Major-label tracks are often preview-only (~30s) on
-                // SoundCloud — a full song can't be this small.
+                // SoundCloud — a full song can't be this small. Judge
+                // against the real song length (YouTube duration).
                 const trackSecs = (t.duration || 0) / 1000;
-                if (trackSecs > 60 && buf.length < trackSecs * 8000) {
+                const expectedSecs = ytSeconds || trackSecs;
+                if (expectedSecs > 60 && buf.length < expectedSecs * 8000) {
                     console.log("[SONG] soundcloud: preview-sized file, skipping:", t.title);
                     continue;
                 }
@@ -164,12 +167,13 @@ async function fetchViaSoundCloud(query, ytTitle, ytSeconds) {
             // preview (common for major-label songs) — skip it and try
             // the next candidate instead of sending a cut song.
             const trackSecs = (t.duration || 0) / 1000;
+            const expectedSecs = ytSeconds || trackSecs;
             const playlistSecs = lines.reduce((acc, l) => {
                 const m = l.match(/#EXTINF:([\d.]+)/);
                 return acc + (m ? parseFloat(m[1]) : 0);
             }, 0);
-            if (trackSecs > 60 && playlistSecs > 0 && playlistSecs < trackSecs * 0.7) {
-                console.log("[SONG] soundcloud: preview-only track, skipping:", t.title, "(" + Math.round(playlistSecs) + "s of " + Math.round(trackSecs) + "s)");
+            if (expectedSecs > 60 && playlistSecs > 0 && playlistSecs < expectedSecs * 0.8) {
+                console.log("[SONG] soundcloud: incomplete track, skipping:", t.title, "(" + Math.round(playlistSecs) + "s of " + Math.round(expectedSecs) + "s)");
                 continue;
             }
             const base = mediaUrl.slice(0, mediaUrl.lastIndexOf("/") + 1);
