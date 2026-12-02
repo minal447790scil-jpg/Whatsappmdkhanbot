@@ -90,14 +90,43 @@ Example:
             );
         }
 
-        // Audio-only mp4 (m4a) stream URL, deciphered by the library.
-        const format = await yt.getStreamingData(video.video_id, {
-            type: "audio",
-            quality: "best",
-            format: "mp4"
-        });
+        // Audio stream URL. The default WEB client now returns formats with
+        // no URL at all ("No valid URL to decipher"), so ask Innertube as a
+        // mobile/TV client instead — those still carry decipherable audio
+        // URLs. Try clients in order; prefer mp4 (m4a) audio, then any audio.
+        let audioUrl = null;
+        let mime = "audio/mp4";
+        for (const client of ["ANDROID", "TV_EMBEDDED", "IOS"]) {
+            try {
+                const info = await yt.getBasicInfo(video.video_id, { client });
+                const formats = (info.streaming_data?.adaptive_formats || [])
+                    .filter((f) => (f.mime_type || "").startsWith("audio/"))
+                    .sort((a, b) => {
+                        const am = (a.mime_type || "").startsWith("audio/mp4") ? 0 : 1;
+                        const bm = (b.mime_type || "").startsWith("audio/mp4") ? 0 : 1;
+                        return am - bm || (b.bitrate || 0) - (a.bitrate || 0);
+                    });
+                for (const f of formats) {
+                    try {
+                        const url = await f.decipher(yt.session.player);
+                        if (url) {
+                            audioUrl = url;
+                            // mime_type looks like 'audio/mp4; codecs="..."'.
+                            mime = (f.mime_type || "audio/mp4").split(";")[0].trim();
+                            break;
+                        }
+                    } catch (_) { /* try the next format */ }
+                }
+                if (audioUrl) {
+                    console.log("[SONG] audio via client:", client, mime);
+                    break;
+                }
+                console.log("[SONG] client", client, ": no usable audio URL");
+            } catch (e) {
+                console.log("[SONG] client", client, "failed:", e.message);
+            }
+        }
 
-        const audioUrl = format?.url;
         if (!audioUrl) {
             throw new Error("No audio URL found");
         }
@@ -107,15 +136,14 @@ Example:
             timeout: 180000
         });
 
-        // mime_type looks like 'audio/mp4; codecs="mp4a.40.2"' — strip params.
-        const mime = (format.mime_type || "audio/mp4").split(";")[0].trim();
+        const ext = mime === "audio/webm" ? "webm" : mime === "audio/mpeg" ? "mp3" : "m4a";
 
         await sock.sendMessage(
             chatId,
             {
                 audio: Buffer.from(audio.data),
                 mimetype: mime,
-                fileName: `${title}.m4a`,
+                fileName: `${title}.${ext}`,
                 ptt: false,
                 caption:
 `🎵 *${title}*
