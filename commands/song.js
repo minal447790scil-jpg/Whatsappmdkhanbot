@@ -21,6 +21,36 @@ function getYt(fresh = false) {
     return ytPromise;
 }
 
+// Fallback source: the JioSaavn catalogue (via the public saavn API,
+// which fetches from its own servers). Most songs this bot is asked
+// for — Pakistani/Indian tracks — are on JioSaavn in 320kbps quality.
+async function fetchSaavnAudio(query) {
+    const res = await axios.get("https://saavn.sumit.co/api/search/songs", {
+        params: { query },
+        timeout: 20000
+    });
+    const results = res.data && res.data.data && res.data.data.results;
+    if (!results || !results.length) {
+        console.log("[SONG] saavn: no results");
+        return null;
+    }
+    const song = results[0];
+    const urls = (song.downloadUrl || []).filter((u) => u && u.url);
+    if (!urls.length) {
+        console.log("[SONG] saavn: no download urls for", song.name);
+        return null;
+    }
+    const best = urls[urls.length - 1];
+    console.log("[SONG] saavn match:", song.name, "-", best.quality);
+    const resp = await axios.get(best.url, { responseType: "arraybuffer", timeout: 30000 });
+    const buf = Buffer.from(resp.data);
+    if (buf.length < 50000) {
+        console.log("[SONG] saavn: file too small:", buf.length);
+        return null;
+    }
+    return { buf, mime: "audio/mp4" };
+}
+
 function getText(message) {
     let msg = message?.message || message;
     if (!msg) return "";
@@ -218,6 +248,22 @@ Example:
             }
         }
             if (!audioBuf) console.log("[SONG] round", round + 1, "ended with no audio");
+        }
+
+        if (!audioBuf) {
+            // YouTube handed out no formats at all — its gating against
+            // this server comes and goes in waves. Fall back to the
+            // JioSaavn catalogue before giving up.
+            try {
+                const s = await fetchSaavnAudio(query);
+                if (s) {
+                    audioBuf = s.buf;
+                    mime = s.mime;
+                    console.log("[SONG] audio via saavn fallback,", s.buf.length, "bytes");
+                }
+            } catch (e) {
+                console.log("[SONG] saavn fallback failed:", e.message);
+            }
         }
 
         if (!audioBuf) {
