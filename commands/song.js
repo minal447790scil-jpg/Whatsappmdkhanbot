@@ -39,17 +39,66 @@ async function getScClientId(refresh) {
     return scClientId;
 }
 
-async function fetchViaSoundCloud(query) {
+async function fetchViaSoundCloud(query, ytTitle, ytSeconds) {
     const ua = { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36" };
     const cid = await getScClientId(false);
-    const search = await axios.get("https://api-v2.soundcloud.com/search/tracks", {
-        params: { q: query, client_id: cid, limit: 10 },
-        headers: ua, timeout: 20000
-    });
-    const tracks = (search.data && search.data.collection) || [];
-    for (const t of tracks) {
+
+    // Relevance matching: SoundCloud search returns covers, loops and
+    // unrelated songs with similar names, so candidates are scored
+    // against the real song (artist + title from the YouTube result)
+    // and only a confident match is downloaded.
+    const STOP = new Set(["lyrics", "lyric", "official", "video", "audio", "song", "full", "feat", "ft", "the", "and", "new", "hd", "4k"]);
+    const BAD = ["cover", "loop", "slowed", "reverb", "remix", "karaoke", "instrumental", "ringtone", "status", "mashup", "8d"];
+    const tokens = (s) => [...new Set(String(s || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length >= 3 && !STOP.has(w)))];
+    const target = tokens((ytTitle || "") + " " + query);
+    if (!target.length) return null;
+
+    const cleanTitle = String(ytTitle || query)
+        .replace(/\(.*?\)|\[.*?\]/g, " ")
+        .replace(/\b(lyrics?|official|video|audio|song|full)\b/gi, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+    const queries = [...new Set([cleanTitle, query].filter(Boolean))];
+
+    const candidates = new Map();
+    for (const q of queries) {
+        try {
+            const search = await axios.get("https://api-v2.soundcloud.com/search/tracks", {
+                params: { q, client_id: cid, limit: 10 },
+                headers: ua, timeout: 20000
+            });
+            for (const t of (search.data && search.data.collection) || []) {
+                if (t && t.id && !candidates.has(t.id)) candidates.set(t.id, t);
+            }
+        } catch (e) {
+            console.log("[SONG] soundcloud search failed:", e.message);
+        }
+    }
+
+    const scored = [];
+    for (const t of candidates.values()) {
         const trans = ((t.media || {}).transcodings || []).filter((x) => x && x.url && !/encrypted/.test((x.format && x.format.protocol) || ""));
         if (!trans.length) continue;
+        const hay = (String(t.title || "") + " " + String((t.user || {}).username || "")).toLowerCase();
+        const titleLow = String(t.title || "").toLowerCase();
+        let hits = 0;
+        for (const tok of target) if (hay.includes(tok)) hits++;
+        let score = hits / target.length;
+        if (BAD.some((b) => titleLow.includes(b)) && !BAD.some((b) => String(query).toLowerCase().includes(b))) score -= 0.35;
+        if (ytSeconds && t.duration) {
+            const diff = Math.abs(t.duration / 1000 - ytSeconds);
+            if (diff <= 20) score += 0.1;
+            else if (diff > 90) score -= 0.25;
+        }
+        scored.push({ t, trans, score, hits });
+    }
+    scored.sort((a, b) => b.score - a.score);
+
+    for (const { t, trans, score, hits } of scored.slice(0, 4)) {
+        if (hits < 2 || score < 0.45) {
+            console.log("[SONG] soundcloud: no confident match (best:", t.title, ", score", score.toFixed(2) + ")");
+            break;
+        }
         const chosen = trans.find((x) => x.format && x.format.protocol === "progressive")
             || trans.find((x) => x.format && x.format.protocol === "hls" && /mp4/.test(x.format.mime_type || ""))
             || trans[0];
@@ -61,7 +110,7 @@ async function fetchViaSoundCloud(query) {
                 const resp = await axios.get(mediaUrl, { responseType: "arraybuffer", headers: ua, timeout: 60000 });
                 const buf = Buffer.from(resp.data);
                 if (buf.length > 50000) {
-                    console.log("[SONG] soundcloud match:", t.title);
+                    console.log("[SONG] soundcloud match:", t.title, "(score", score.toFixed(2) + ")");
                     return { buf, mime: "audio/mpeg" };
                 }
                 continue;
@@ -86,7 +135,7 @@ async function fetchViaSoundCloud(query) {
             }
             const buf = Buffer.concat(chunks);
             if (buf.length > 50000) {
-                console.log("[SONG] soundcloud match:", t.title);
+                console.log("[SONG] soundcloud match:", t.title, "(score", score.toFixed(2) + ")");
                 return { buf, mime: "audio/mp4" };
             }
         } catch (e) {
@@ -228,6 +277,7 @@ Example:
         let videoId = null;
         let title = query;
         let thumb = null;
+        let ytSeconds = 0;
         try {
             const s = await yts(query);
             if (s.videos && s.videos.length) {
@@ -235,6 +285,7 @@ Example:
                 videoId = v.videoId;
                 title = v.title || query;
                 thumb = v.thumbnail || null;
+                ytSeconds = v.seconds || 0;
                 console.log("[SONG] search via yt-search:", title);
             }
         } catch (e) {
@@ -307,7 +358,7 @@ Example:
         // First try SoundCloud — a different catalogue entirely, no
         // YouTube involved.
         try {
-            const sc = await fetchViaSoundCloud(query);
+            const sc = await fetchViaSoundCloud(query, title, ytSeconds);
             if (sc) {
                 audioBuf = sc.buf;
                 mime = sc.mime;
