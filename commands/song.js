@@ -82,7 +82,7 @@ async function fetchViaSoundCloud(query, ytTitle, ytSeconds) {
     // and only a confident match is downloaded.
     const STOP = new Set(["lyrics", "lyric", "official", "video", "audio", "song", "full", "feat", "ft", "the", "and", "new", "hd", "4k"]);
     const BAD = ["cover", "loop", "slowed", "reverb", "remix", "karaoke", "instrumental", "ringtone", "status", "mashup", "8d"];
-    const tokens = (s) => [...new Set(String(s || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length >= 3 && !STOP.has(w)))];
+    const tokens = (s) => [...new Set(String(s || "").toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter((w) => w.length >= 3 && !STOP.has(w)))];
     const target = tokens((ytTitle || "") + " " + query);
     if (!target.length) return null;
 
@@ -127,6 +127,7 @@ async function fetchViaSoundCloud(query, ytTitle, ytSeconds) {
         scored.push({ t, trans, score, hits });
     }
     scored.sort((a, b) => b.score - a.score);
+    if (!scored.length) console.log("[SONG] soundcloud: no streamable candidates for:", query);
 
     for (const { t, trans, score, hits } of scored.slice(0, 10)) {
         if (hits < 2 || score < 0.45) {
