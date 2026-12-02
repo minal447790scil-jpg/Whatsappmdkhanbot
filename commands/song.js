@@ -161,26 +161,32 @@ Example:
                 }
                 mime = (formats[0].mime_type || "audio/mp4").split(";")[0].trim();
                 // 1) The library's own downloader (client-consistent request).
-                try {
-                    const stream = await info.download({ type: "audio", quality: "best", format: "mp4" });
-                    const collect = (async () => {
-                        const chunks = [];
-                        for await (const chunk of stream) chunks.push(Buffer.from(chunk));
-                        return Buffer.concat(chunks);
-                    })();
-                    const buf = await Promise.race([
-                        collect,
-                        new Promise((_, rej) => setTimeout(() => rej(new Error("library download timeout")), 45000))
-                    ]);
-                    if (buf.length > 10000) {
-                        audioBuf = buf;
-                        console.log("[SONG] audio via", client, "library download,", buf.length, "bytes");
-                        break;
+                // A fast failure here is usually a transient dead media node,
+                // so retry once immediately; a stall (timeout) is not retried.
+                for (let dlTry = 0; dlTry < 2 && !audioBuf; dlTry++) {
+                    try {
+                        const stream = await info.download({ type: "audio", quality: "best", format: "mp4" });
+                        const collect = (async () => {
+                            const chunks = [];
+                            for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+                            return Buffer.concat(chunks);
+                        })();
+                        const buf = await Promise.race([
+                            collect,
+                            new Promise((_, rej) => setTimeout(() => rej(new Error("library download timeout")), 45000))
+                        ]);
+                        if (buf.length > 10000) {
+                            audioBuf = buf;
+                            console.log("[SONG] audio via", client, "library download,", buf.length, "bytes");
+                        } else {
+                            console.log("[SONG] client", client, ": library download too small:", buf.length);
+                        }
+                    } catch (e) {
+                        console.log("[SONG] client", client, "library download failed:", e.message);
+                        if (e.message === "library download timeout") break;
                     }
-                    console.log("[SONG] client", client, ": library download too small:", buf.length);
-                } catch (e) {
-                    console.log("[SONG] client", client, "library download failed:", e.message);
                 }
+                if (audioBuf) break;
                 // 2) Direct fetch of the deciphered URL with the client's UA.
                 for (const f of formats.slice(0, 2)) {
                     try {
@@ -188,7 +194,7 @@ Example:
                         if (!url) continue;
                         const resp = await axios.get(url, {
                             responseType: "arraybuffer",
-                            timeout: 180000,
+                            timeout: 30000,
                             headers: { "User-Agent": CLIENT_UA[client], Range: "bytes=0-" }
                         });
                         if (resp.data && resp.data.byteLength > 10000) {
