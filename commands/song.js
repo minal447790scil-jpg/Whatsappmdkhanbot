@@ -1,17 +1,22 @@
-// Song downloader — search + audio via youtubei.js (Innertube API).
-// Replaced yt-search (page scrape broke with "Header overflow") and
-// @pontalabs/ytdl (signature decryption broke: "No audio URL found")
-// on 2026-12-02. No youtube.com scraping, no ffmpeg, no API key.
-// Audio note: Innertube audio-only mp4 is m4a (audio/mp4), NOT mp3 —
-// the bytes are sent as received, no conversion.
+// Song downloader (2026-12-02 rebuild).
+// Search: yt-search first (reliable once Node's HTTP header limit was
+// raised in the start script), youtubei.js (Innertube) search as fallback.
+// Audio: Innertube streaming data — @pontalabs/ytdl's signature decryption
+// is broken ("No audio URL found") and the plain WEB client now returns
+// formats with no URL at all, so several Innertube clients are tried in
+// order, each with its own downloader / User-Agent, until real audio
+// bytes arrive. No ffmpeg, no conversion: audio is sent as received
+// (mp4/m4a preferred).
 
 const { Innertube, YTNodes } = require("youtubei.js");
+const yts = require("yt-search");
 const axios = require("axios");
 
-// One Innertube session reused across calls (creating it is the slow part).
+// One Innertube session reused across calls (creating it is the slow
+// part); getYt(true) forces a fresh session when one looks poisoned.
 let ytPromise = null;
-function getYt() {
-    if (!ytPromise)
+function getYt(fresh = false) {
+    if (!ytPromise || fresh)
         ytPromise = Innertube.create({ gl: "US", hl: "en" });
     return ytPromise;
 }
@@ -60,21 +65,45 @@ Example:
             react: { text: "🔎", key: message.key }
         });
 
-        const yt = await getYt();
-
-        // Innertube search — v18 Search has .results (not .videos, that was v1).
-        const search = await yt.search(query);
-        const videos = search.results
-            .filterType(YTNodes.Video)
-            .filter((v) => !v.is_live && !v.is_upcoming);
-
-        if (!videos.length) {
+        // ---- Search: yt-search primary, Innertube fallback ----
+        let videoId = null;
+        let title = query;
+        let thumb = null;
+        try {
+            const s = await yts(query);
+            if (s.videos && s.videos.length) {
+                const v = s.videos[0];
+                videoId = v.videoId;
+                title = v.title || query;
+                thumb = v.thumbnail || null;
+                console.log("[SONG] search via yt-search:", title);
+            }
+        } catch (e) {
+            console.log("[SONG] yt-search failed:", e.message);
+        }
+        if (!videoId) {
+            for (let attempt = 0; attempt < 2 && !videoId; attempt++) {
+                try {
+                    const yt = await getYt(attempt === 1);
+                    const search = await yt.search(query);
+                    const vids = search.results
+                        .filterType(YTNodes.Video)
+                        .filter((v) => !v.is_live && !v.is_upcoming);
+                    if (vids.length) {
+                        const v = vids[0];
+                        videoId = v.video_id;
+                        title = v.title?.text || query;
+                        thumb = v.best_thumbnail?.url || null;
+                        console.log("[SONG] search via innertube:", title);
+                    }
+                } catch (e) {
+                    console.log("[SONG] innertube search failed:", e.message);
+                }
+            }
+        }
+        if (!videoId) {
             throw new Error("Song not found");
         }
-
-        const video = videos[0];
-        const title = video.title?.text || query;
-        const thumb = video.best_thumbnail?.url;
 
         if (thumb) {
             await sock.sendMessage(
@@ -90,13 +119,16 @@ Example:
             );
         }
 
-        // Audio download. YouTube gates every Innertube client differently
-        // (WEB returns formats with no URL at all; an IOS URL 403s when it is
-        // fetched without the iOS app's User-Agent; TV_EMBEDDED often reports
-        // the video unavailable), so try clients in order and, per client,
-        // first the library's own downloader, then a direct fetch of the
-        // deciphered URL with that client's User-Agent, until one attempt
-        // returns real audio bytes.
+        // ---- Audio: race Innertube clients until real bytes arrive ----
+        // YouTube gates every client differently (WEB: no URL at all;
+        // ANDROID: no decipherable URL; IOS: URL issued but its media
+        // fetch is PO-gated and usually 403s from a server IP;
+        // TV_EMBEDDED/WEB_EMBEDDED: often "video unavailable").
+        // ANDROID_VR and YTMUSIC_ANDROID go first: they are the clients
+        // that currently still hand out playable audio without a PO
+        // token. Per client, try the library's own downloader first,
+        // then a direct fetch of the deciphered URL with that client's
+        // exact User-Agent.
         const CLIENT_UA = {
             ANDROID_VR: "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
             YTMUSIC_ANDROID: "com.google.android.youtube/21.03.36(Linux; U; Android 16; en_US; SM-S908E Build/TP1A.220624.014) gzip",
@@ -107,15 +139,12 @@ Example:
             WEB_EMBEDDED: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
             TV_EMBEDDED: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
         };
+        const yt = await getYt();
         let audioBuf = null;
         let mime = "audio/mp4";
-        // ANDROID_VR and YTMUSIC_ANDROID go first: they are the clients that
-        // currently still hand out playable audio without a PO token. IOS is
-        // kept as a later fallback (it issues a URL, but its media fetch is
-        // PO-gated and usually 403s from a server IP).
         for (const client of ["ANDROID_VR", "YTMUSIC_ANDROID", "IOS", "VISIONOS", "ANDROID", "TV", "WEB_EMBEDDED", "TV_EMBEDDED"]) {
             try {
-                const info = await yt.getBasicInfo(video.video_id, { client });
+                const info = await yt.getBasicInfo(videoId, { client });
                 const formats = (info.streaming_data?.adaptive_formats || [])
                     .filter((f) => (f.mime_type || "").startsWith("audio/"))
                     .sort((a, b) => {
