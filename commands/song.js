@@ -21,6 +21,28 @@ function getYt(fresh = false) {
     return ytPromise;
 }
 
+// A completely different YouTube downloader: @distube/ytdl-core reads
+// the watch page itself (and solves the current player's ciphers)
+// instead of calling the Innertube API.
+async function fetchViaDistube(videoId) {
+    const ytdl = require("@distube/ytdl-core");
+    const info = await ytdl.getInfo("https://www.youtube.com/watch?v=" + videoId);
+    const format = ytdl.chooseFormat(info.formats, { filter: "audioonly", quality: "highestaudio" });
+    if (!format) throw new Error("distube: no audio format");
+    const stream = ytdl.downloadFromInfo(info, { format });
+    const collect = (async () => {
+        const chunks = [];
+        for await (const c of stream) chunks.push(Buffer.from(c));
+        return Buffer.concat(chunks);
+    })();
+    const buf = await Promise.race([
+        collect,
+        new Promise((_, rej) => setTimeout(() => rej(new Error("distube: download timeout")), 60000))
+    ]);
+    if (buf.length < 10000) throw new Error("distube: file too small: " + buf.length);
+    return { buf, mime: (format.mimeType || "audio/mp4").split(";")[0].trim() };
+}
+
 // Fallback source: the JioSaavn catalogue (via the public saavn API,
 // which fetches from its own servers). Most songs this bot is asked
 // for — Pakistani/Indian tracks — are on JioSaavn in 320kbps quality.
@@ -174,6 +196,17 @@ Example:
         };
         let audioBuf = null;
         let mime = "audio/mp4";
+
+        // First try the page-based downloader — a different surface
+        // from the Innertube API YouTube is currently stripping.
+        try {
+            const d = await fetchViaDistube(video.id);
+            audioBuf = d.buf;
+            mime = d.mime;
+            console.log("[SONG] audio via distube,", d.buf.length, "bytes");
+        } catch (e) {
+            console.log("[SONG] distube failed:", e.message);
+        }
         // If YouTube strips the formats for the reused session (its
         // anti-bot escalation after sustained automated traffic — every
         // client suddenly returns "no audio formats"), run the whole
