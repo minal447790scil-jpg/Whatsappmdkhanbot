@@ -98,7 +98,10 @@ Example:
         // deciphered URL with that client's User-Agent, until one attempt
         // returns real audio bytes.
         const CLIENT_UA = {
+            ANDROID_VR: "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+            YTMUSIC_ANDROID: "com.google.android.youtube/21.03.36(Linux; U; Android 16; en_US; SM-S908E Build/TP1A.220624.014) gzip",
             IOS: "com.google.ios.youtube/20.11.6 (iPhone10,4; U; CPU iOS 16_7_7 like Mac OS X)",
+            VISIONOS: "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
             ANDROID: "com.google.android.youtube/21.03.36(Linux; U; Android 16; en_US; SM-S908E Build/TP1A.220624.014) gzip",
             TV: "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version",
             WEB_EMBEDDED: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -106,7 +109,11 @@ Example:
         };
         let audioBuf = null;
         let mime = "audio/mp4";
-        for (const client of ["IOS", "ANDROID", "TV", "WEB_EMBEDDED", "TV_EMBEDDED"]) {
+        // ANDROID_VR and YTMUSIC_ANDROID go first: they are the clients that
+        // currently still hand out playable audio without a PO token. IOS is
+        // kept as a later fallback (it issues a URL, but its media fetch is
+        // PO-gated and usually 403s from a server IP).
+        for (const client of ["ANDROID_VR", "YTMUSIC_ANDROID", "IOS", "VISIONOS", "ANDROID", "TV", "WEB_EMBEDDED", "TV_EMBEDDED"]) {
             try {
                 const info = await yt.getBasicInfo(video.video_id, { client });
                 const formats = (info.streaming_data?.adaptive_formats || [])
