@@ -124,11 +124,14 @@ Example:
         // ANDROID: no decipherable URL; IOS: URL issued but its media
         // fetch is PO-gated and usually 403s from a server IP;
         // TV_EMBEDDED/WEB_EMBEDDED: often "video unavailable").
-        // ANDROID_VR and YTMUSIC_ANDROID go first: they are the clients
-        // that currently still hand out playable audio without a PO
-        // token. Per client, try the library's own downloader first,
-        // then a direct fetch of the deciphered URL with that client's
-        // exact User-Agent.
+        // Live results on Railway (2026-12-02): VISIONOS is the client
+        // whose library download actually delivers audio (ANDROID_VR and
+        // IOS URLs 403 on fetch, YTMUSIC_ANDROID's player request 400s,
+        // TV has no audio formats, the embedded clients report the video
+        // unavailable) — so VISIONOS goes first and the list stays short,
+        // so a stalled attempt fails over in seconds, not minutes. Per
+        // client, try the library's own downloader first, then a direct
+        // fetch of the deciphered URL with that client's exact User-Agent.
         const CLIENT_UA = {
             ANDROID_VR: "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
             YTMUSIC_ANDROID: "com.google.android.youtube/21.03.36(Linux; U; Android 16; en_US; SM-S908E Build/TP1A.220624.014) gzip",
@@ -142,7 +145,7 @@ Example:
         const yt = await getYt();
         let audioBuf = null;
         let mime = "audio/mp4";
-        for (const client of ["ANDROID_VR", "YTMUSIC_ANDROID", "IOS", "VISIONOS", "ANDROID", "TV", "WEB_EMBEDDED", "TV_EMBEDDED"]) {
+        for (const client of ["VISIONOS", "ANDROID_VR", "IOS", "YTMUSIC_ANDROID"]) {
             try {
                 const info = await yt.getBasicInfo(videoId, { client });
                 const formats = (info.streaming_data?.adaptive_formats || [])
@@ -167,7 +170,7 @@ Example:
                     })();
                     const buf = await Promise.race([
                         collect,
-                        new Promise((_, rej) => setTimeout(() => rej(new Error("library download timeout")), 90000))
+                        new Promise((_, rej) => setTimeout(() => rej(new Error("library download timeout")), 45000))
                     ]);
                     if (buf.length > 10000) {
                         audioBuf = buf;
