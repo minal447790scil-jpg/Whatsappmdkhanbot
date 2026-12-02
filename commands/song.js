@@ -21,6 +21,81 @@ function getYt(fresh = false) {
     return ytPromise;
 }
 
+// SoundCloud: a non-YouTube catalogue that carries most Desi indie
+// tracks (Khasara included). Uses SoundCloud's public web client_id —
+// scraped from their site, the same one every browser gets — against
+// the api-v2 search/stream endpoints.
+let scClientId = null;
+async function getScClientId(refresh) {
+    if (scClientId && !refresh) return scClientId;
+    const ua = { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36" };
+    const page = await axios.get("https://soundcloud.com", { headers: ua, timeout: 20000 });
+    const scripts = [...String(page.data).matchAll(/https:\/\/a-v2\.sndcdn\.com\/assets\/[0-9a-zA-Z-]+\.js/g)].map((m) => m[0]);
+    if (!scripts.length) throw new Error("soundcloud: no asset scripts found");
+    const js = await axios.get(scripts[scripts.length - 1], { headers: ua, timeout: 20000 });
+    const m = String(js.data).match(/client_id:"([a-zA-Z0-9]+)"/);
+    if (!m) throw new Error("soundcloud: client_id not found");
+    scClientId = m[1];
+    return scClientId;
+}
+
+async function fetchViaSoundCloud(query) {
+    const ua = { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36" };
+    const cid = await getScClientId(false);
+    const search = await axios.get("https://api-v2.soundcloud.com/search/tracks", {
+        params: { q: query, client_id: cid, limit: 10 },
+        headers: ua, timeout: 20000
+    });
+    const tracks = (search.data && search.data.collection) || [];
+    for (const t of tracks) {
+        const trans = ((t.media || {}).transcodings || []).filter((x) => x && x.url && !/encrypted/.test((x.format && x.format.protocol) || ""));
+        if (!trans.length) continue;
+        const chosen = trans.find((x) => x.format && x.format.protocol === "progressive")
+            || trans.find((x) => x.format && x.format.protocol === "hls" && /mp4/.test(x.format.mime_type || ""))
+            || trans[0];
+        try {
+            const resolved = await axios.get(chosen.url, { params: { client_id: cid }, headers: ua, timeout: 20000 });
+            const mediaUrl = resolved.data && resolved.data.url;
+            if (!mediaUrl) continue;
+            if ((chosen.format && chosen.format.protocol) === "progressive") {
+                const resp = await axios.get(mediaUrl, { responseType: "arraybuffer", headers: ua, timeout: 60000 });
+                const buf = Buffer.from(resp.data);
+                if (buf.length > 50000) {
+                    console.log("[SONG] soundcloud match:", t.title);
+                    return { buf, mime: "audio/mpeg" };
+                }
+                continue;
+            }
+            // HLS: fetch the playlist, then every segment in order
+            // (init segment first when present) and concatenate.
+            const pl = await axios.get(mediaUrl, { headers: ua, timeout: 20000 });
+            const lines = String(pl.data).split("\n").map((l) => l.trim()).filter(Boolean);
+            const base = mediaUrl.slice(0, mediaUrl.lastIndexOf("/") + 1);
+            const abs = (u) => (u.startsWith("http") ? u : base + u);
+            const parts = [];
+            for (const line of lines) {
+                const map = line.match(/#EXT-X-MAP:URI="([^"]+)"/);
+                if (map) parts.push(abs(map[1]));
+                else if (!line.startsWith("#")) parts.push(abs(line));
+            }
+            if (!parts.length) continue;
+            const chunks = [];
+            for (const partUrl of parts) {
+                const seg = await axios.get(partUrl, { responseType: "arraybuffer", headers: ua, timeout: 30000 });
+                chunks.push(Buffer.from(seg.data));
+            }
+            const buf = Buffer.concat(chunks);
+            if (buf.length > 50000) {
+                console.log("[SONG] soundcloud match:", t.title);
+                return { buf, mime: "audio/mp4" };
+            }
+        } catch (e) {
+            console.log("[SONG] soundcloud track failed:", t.title, "-", e.message);
+        }
+    }
+    return null;
+}
+
 // A completely different YouTube downloader: @distube/ytdl-core reads
 // the watch page itself (and solves the current player's ciphers)
 // instead of calling the Innertube API.
@@ -229,9 +304,22 @@ Example:
         let audioBuf = null;
         let mime = "audio/mp4";
 
-        // First try the page-based downloader — a different surface
-        // from the Innertube API YouTube is currently stripping.
+        // First try SoundCloud — a different catalogue entirely, no
+        // YouTube involved.
         try {
+            const sc = await fetchViaSoundCloud(query);
+            if (sc) {
+                audioBuf = sc.buf;
+                mime = sc.mime;
+                console.log("[SONG] audio via soundcloud,", sc.buf.length, "bytes");
+            }
+        } catch (e) {
+            console.log("[SONG] soundcloud failed:", e.message);
+        }
+
+        // Then the page-based downloader — a different surface
+        // from the Innertube API YouTube is currently stripping.
+        if (!audioBuf) try {
             const d = await fetchViaDistube(videoId);
             audioBuf = d.buf;
             mime = d.mime;
