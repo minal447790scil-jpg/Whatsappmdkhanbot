@@ -4,7 +4,7 @@
   "description": "Professional WhatsApp Automation Tool with Baileys",
   "main": "index.js",
   "scripts": {
-    "start": "node index.js",
+    "start": "node --max-http-header-size=65536 index.js",
     "pm2": "pm2 start ecosystem.config.js",
     "dev": "nodemon index.js"
   },
