@@ -42,6 +42,27 @@ async function forward(buf, kind, time, deleted, name, poster) {
     if (!res.ok) throw new Error('main bot response ' + res.status);
 }
 
+// Status ka media bot ko bhejo (Auto Download check bot karta hai)
+async function requestArrival(buf, kind, name, poster, statusId, captionText) {
+    try {
+        const res = await fetch(BOT_URL + '/status-arrival', {
+            method: 'POST',
+            headers: {
+                'x-helper-key': KEY,
+                'x-kind': kind,
+                'x-name': encodeURIComponent(name || ''),
+                'x-poster': encodeURIComponent(poster || ''),
+                'x-status-id': String(statusId || ''),
+                'x-caption': encodeURIComponent(String(captionText || '').slice(0, 300))
+            },
+            body: buf
+        });
+        console.log('[WEB] status arrival bot ko bheja, jawab:', res.status);
+    } catch (e) {
+        console.log('[WEB] status arrival fail:', e.message);
+    }
+}
+
 // Status ate hi main bot ko khabar do — bot apni .status settings ke
 // mutabiq seen/like khud lagata hai (purane bot wala hi tareeqa)
 async function requestEvent(statusId, poster, name) {
@@ -211,6 +232,12 @@ async function handleStatusMsg(msg) {
         if (statusId && poster && !reportedIds.has(statusId)) {
             reportedIds.add(statusId);
             requestEvent(statusId, poster, name);
+            // Auto Download ke liye media bhi bot ko bhejo — bot apni
+            // setting dekh kar copy owner ko bhejega ya chhor dega
+            const entry = cache.get(msg.id._serialized);
+            if (entry && entry.buf) {
+                requestArrival(entry.buf, entry.kind, name, poster, statusId, msg.body || '');
+            }
         }
         // cache bohat bara na ho
         if (cache.size > 300) {
