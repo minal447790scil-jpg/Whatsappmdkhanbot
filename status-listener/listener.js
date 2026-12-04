@@ -78,7 +78,11 @@ let wasRegistered = false;
 async function askPairingCode() {
     if (!sock || !socketAlive || wasRegistered) return;
     const now = Date.now();
-    if (now - pairingAskedAt < 85000) return;
+    // Code BILKUL rotate nahi karna: har naya code purane ko maar deta hai,
+    // aur user jo code daal raha ho wo beech mein expire ho jata hai (pairing
+    // atakne ki asal wajah yehi thi). Ek connection par sirf EK code; naya
+    // code sirf tab jab pichla 10 minute purana ho jaye.
+    if (now - pairingAskedAt < 10 * 60 * 1000) return;
     pairingAskedAt = now;
     try {
         const code = await sock.requestPairingCode(PAIR_NUMBER);
@@ -109,9 +113,8 @@ async function start() {
         if (connection === 'connecting') {
             socketAlive = true;
             if (!state.creds.registered) {
-                pairingAskedAt = 0;
                 setTimeout(askPairingCode, 3000);
-                if (!pairingTimer) pairingTimer = setInterval(askPairingCode, 90000);
+                if (!pairingTimer) pairingTimer = setInterval(askPairingCode, 60000);
             }
         }
         if (connection === 'open') {
