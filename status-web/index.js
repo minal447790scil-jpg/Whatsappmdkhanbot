@@ -23,7 +23,7 @@ const BOT_URL = process.env.BOT_URL || '';
 const KEY = process.env.HELPER_KEY || '';
 
 const cache = new Map(); // msgId -> { buf, kind, name, poster, time }
-const likedIds = new Set();
+const reportedIds = new Set();
 let codeRequested = false;
 
 async function forward(buf, kind, time, deleted, name, poster) {
@@ -42,21 +42,22 @@ async function forward(buf, kind, time, deleted, name, poster) {
     if (!res.ok) throw new Error('main bot response ' + res.status);
 }
 
-// Status ate hi main bot ko bolo ke is par ❤️ like lagaye — is client
-// ka apna react status par fail hota hai, bot (Baileys) sahi lagata hai
-async function requestLike(statusId, poster) {
+// Status ate hi main bot ko khabar do — bot apni .status settings ke
+// mutabiq seen/like khud lagata hai (purane bot wala hi tareeqa)
+async function requestEvent(statusId, poster, name) {
     try {
-        const res = await fetch(BOT_URL + '/status-like', {
+        const res = await fetch(BOT_URL + '/status-event', {
             method: 'POST',
             headers: {
                 'x-helper-key': KEY,
                 'x-status-id': String(statusId || ''),
-                'x-poster': encodeURIComponent(poster || '')
+                'x-poster': encodeURIComponent(poster || ''),
+                'x-name': encodeURIComponent(name || '')
             }
         });
-        console.log('[WEB] like request bot ko bheja, jawab:', res.status);
+        console.log('[WEB] status event bot ko bheja, jawab:', res.status);
     } catch (e) {
-        console.log('[WEB] like request fail:', e.message);
+        console.log('[WEB] status event fail:', e.message);
     }
 }
 
@@ -206,10 +207,10 @@ async function handleStatusMsg(msg) {
             cache.set(msg.id._serialized, { buf: null, kind: 'text', name, poster, time: (msg.timestamp || 0) * 1000 || Date.now(), body: msg.body || '' });
             console.log('[WEB] text status cache ho gaya |', name);
         }
-        // Auto-like: bot se ❤️ lagwao (sirf pehli dafa — dono events ate hain)
-        if (statusId && poster && !likedIds.has(statusId)) {
-            likedIds.add(statusId);
-            requestLike(statusId, poster);
+        // Bot ko khabar do (sirf pehli dafa — dono events ate hain)
+        if (statusId && poster && !reportedIds.has(statusId)) {
+            reportedIds.add(statusId);
+            requestEvent(statusId, poster, name);
         }
         // cache bohat bara na ho
         if (cache.size > 300) {

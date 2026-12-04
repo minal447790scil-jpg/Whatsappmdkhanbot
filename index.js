@@ -180,13 +180,24 @@ tgBot.on('message', async (msg) => {
 // Web server removed as per user request
 
 const AUTH_DIR = './sessions';
-const DATA_FILE = './data/bot_data.json';
+// bot_data.json Railway volume par rakho: './sessions' volume mount
+// hai (/app/sessions, sessions wahan save hote hain), './data' nahi —
+// is liye publicChats aur statusSettings jaisi settings har deploy par
+// reset ho jati thi. Ab settings volume par save hongi, deploy se nahi urengi.
+const DATA_FILE = path.join(AUTH_DIR, 'bot_data.json');
+const LEGACY_DATA_FILE = './data/bot_data.json';
 fs.ensureDirSync(AUTH_DIR);
 fs.ensureDirSync('./data');
 
 let botData = { antilinkGroups: {}, totalBots: 0, registeredBots: [], statusSettings: {}, antiDelete: {}, userNames: {}, antiCall: {}, telegramUsers: [], publicChats: [] };
 if (fs.existsSync(DATA_FILE)) {
     try { botData = fs.readJsonSync(DATA_FILE); } catch (e) {}
+} else if (fs.existsSync(LEGACY_DATA_FILE)) {
+    // Ek dafa ki migration: purani jagah wali file ho to use parh lo
+    // aur nayi jagah par save kar do (Railway par purani file deploy
+    // ke waqt hoti hi nahi, to wahan ye step khaali jayega).
+    try { botData = fs.readJsonSync(LEGACY_DATA_FILE); } catch (e) {}
+    try { fs.writeJsonSync(DATA_FILE, botData); } catch (e) {}
 }
 // PUBLIC ab per-chat hai (owner ki hidayat 2026-11-24): purana
 // global isPublic flag khatam — jis chat mein .public chale sirf
@@ -1690,7 +1701,7 @@ this.sendLog(`Command error (${commandName}): ` + e.message, 'error');
                     this.isInitializing = false;
                     this.sendConnectionStatus();
                     const botNumber = jidNormalizedUser(this.sock.user.id);
-                    try { registerStatusBot(this.sock, botNumber); } catch (e) {}
+                    try { registerStatusBot(this.sock, botNumber, () => botData.statusSettings[this.userId] || {}); } catch (e) {}
                     
                     if (this.tgChatId && !this.tgNotificationSent) {
                         this.tgNotificationSent = true;
