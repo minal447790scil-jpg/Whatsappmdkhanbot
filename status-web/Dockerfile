@@ -11,7 +11,7 @@ ENV PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true \
     PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium
 
 WORKDIR /app
-COPY status-web/package.json ./
+COPY package.json ./
 RUN npm install --omit=dev
-COPY status-web/ ./
+COPY . ./
 CMD ["node", "index.js"]
