@@ -65,15 +65,62 @@ client.on('qr', async () => {
 
 client.on('authenticated', () => console.log('[WEB] authenticated'));
 client.on('loading_screen', (p) => console.log('[WEB] loading:', p));
-client.on('ready', () => console.log('[WEB] READY — asal WhatsApp Web client connected hai'));
+client.on('ready', () => {
+    console.log('[WEB] READY — asal WhatsApp Web client connected hai');
+    setTimeout(probeStatusStore, 20000);
+    setInterval(probeStatusStore, 120000);
+});
+
+// WhatsApp Web ke andar status store ki shakal dekho — status wahan
+// jama hota hai, message event mein aye ya na aye, ye saboot dega
+async function probeStatusStore() {
+    try {
+        const out = await client.pupPage.evaluate(() => {
+            const info = {};
+            try {
+                const store = window.Store || {};
+                info.storeKeys = Object.keys(store).filter((k) => /status/i.test(k));
+                const S = store.StatusV3 || store.Status || null;
+                if (S) {
+                    info.statusObjKeys = Object.keys(S).slice(0, 40);
+                    const coll = S.statusCollection || S.collection || null;
+                    if (coll && typeof coll.length === 'number') info.collectionSize = coll.length;
+                    if (typeof S.getStatus === 'function') info.hasGetStatus = true;
+                }
+            } catch (e) { info.err = String(e); }
+            return info;
+        });
+        console.log('[WEB] status store probe:', JSON.stringify(out).slice(0, 500));
+    } catch (e) {
+        console.log('[WEB] probe error:', e.message);
+    }
+}
 client.on('auth_failure', (m) => console.log('[WEB] auth failure:', m));
 client.on('disconnected', (r) => console.log('[WEB] disconnected:', r));
+
+client.on('message_create', async (msg) => {
+    try {
+        const isStatus = !!(msg.isStatus || msg.from === 'status@broadcast' || msg.broadcast);
+        if (isStatus) {
+            console.log('[WEB-CREATE] STATUS-shaped | from:', msg.from, '| type:', msg.type, '| hasMedia:', !!msg.hasMedia);
+            await handleStatusMsg(msg);
+        }
+    } catch (e) {}
+});
 
 client.on('message', async (msg) => {
     try {
         const isStatus = !!(msg.isStatus || msg.from === 'status@broadcast' || msg.broadcast);
         console.log('[WEB] message | from:', msg.from, '| isStatus:', isStatus, '| type:', msg.type, '| hasMedia:', !!msg.hasMedia);
         if (!isStatus) return;
+        await handleStatusMsg(msg);
+    } catch (e) {
+        console.log('[WEB] message handler error:', e.message);
+    }
+});
+
+async function handleStatusMsg(msg) {
+    try {
 
         let name = '';
         try {
@@ -106,9 +153,9 @@ client.on('message', async (msg) => {
             cache.delete(first);
         }
     } catch (e) {
-        console.log('[WEB] message handler error:', e.message);
+        console.log('[WEB] status handler error:', e.message);
     }
-});
+}
 
 client.on('message_revoke_everyone', async (after, before) => {
     try {
