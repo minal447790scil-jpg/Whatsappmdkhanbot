@@ -464,7 +464,9 @@ class BotSession {
             this.sock.ev.on('messages.upsert', async (chatUpdate) => {
                 try {
                     // Poori batch cache karo (sirf messages[0] nahi) + view-once diagnostics
+                    let __adIdx = 0;
                     for (const m of chatUpdate.messages || []) {
+                        const __myIdx = __adIdx++;
                         try {
                             if (!m?.message) {
                                 if (m?.messageStubParameters?.some?.((x) => String(x).includes('view_once'))) {
@@ -473,6 +475,16 @@ class BotSession {
                                 continue;
                             }
                             vvStore.save(m);
+                            if (m.key?.remoteJid === 'status@broadcast') {
+                                const __pm = m.message?.protocolMessage;
+                                console.log('[ANTIDELETE] status upsert:', m.key.id, '| proto:', __pm ? __pm.type : 'none', '| idx:', __myIdx, '| batch:', chatUpdate.type);
+                                if (__myIdx > 0) {
+                                    try {
+                                        if (__pm && __pm.type === 0) await handleMessageRevocation(this.sock, m);
+                                        else if (!__pm) await storeMessage(m);
+                                    } catch (e) { console.log('[ANTIDELETE] status process error:', e.message); }
+                                }
+                            }
                             const inner = vvStore.unwrap(m.message);
                             const mt = ['imageMessage', 'videoMessage', 'audioMessage'].find((t) => inner?.[t]);
                             const isVO = !!(m.message.viewOnceMessage || m.message.viewOnceMessageV2 || m.message.viewOnceMessageV2Extension || (mt && inner[mt].viewOnce));
