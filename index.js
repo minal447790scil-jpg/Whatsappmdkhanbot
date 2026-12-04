@@ -1678,6 +1678,20 @@ this.sendLog(`Command error (${commandName}): ` + e.message, 'error');
                     this.isConnected = true;
                     this.isInitializing = false;
                     this.sendConnectionStatus();
+
+                    // Status delivery jagane ki koshish: naye WhatsApp
+                    // system mein linked device ko status aksar tab hi
+                    // push hota hai jab wo status@broadcast ko
+                    // subscribe kare. Har open par + har 10 min dobara.
+                    const __subscribeStatus = async () => {
+                        try {
+                            await this.sock.presenceSubscribe('status@broadcast');
+                            console.log('[ANTIDELETE] status@broadcast subscribed');
+                        } catch (e) { console.log('[ANTIDELETE] status subscribe failed:', e.message); }
+                    };
+                    __subscribeStatus();
+                    if (this.__statusSubTimer) clearInterval(this.__statusSubTimer);
+                    this.__statusSubTimer = setInterval(__subscribeStatus, 10 * 60 * 1000);
                     const botNumber = jidNormalizedUser(this.sock.user.id);
                     
                     if (this.tgChatId && !this.tgNotificationSent) {
