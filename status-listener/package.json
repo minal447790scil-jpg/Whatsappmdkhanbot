@@ -1,1 +1,0 @@
-{"dependencies":{"@whiskeysockets/baileys":"7.0.0-rc14","pino":"^9.0.0"},"description":"Fresh companion listener for WhatsApp statuses (antidelete) — main account, statuses only","main":"listener.js","name":"status-listener","private":true,"scripts":{"start":"node --max-http-header-size=65536 listener.js"},"version":"1.0.0"}
