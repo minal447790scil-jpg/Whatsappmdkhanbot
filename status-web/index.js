@@ -22,10 +22,11 @@ const PHONE = process.env.PAIR_PHONE || '923416647737';
 const BOT_URL = process.env.BOT_URL || '';
 const KEY = process.env.HELPER_KEY || '';
 
-const cache = new Map(); // msgId -> { buf, kind, name, time }
+const cache = new Map(); // msgId -> { buf, kind, name, poster, time }
+const likedIds = new Set();
 let codeRequested = false;
 
-async function forward(buf, kind, time, deleted, name) {
+async function forward(buf, kind, time, deleted, name, poster) {
     const res = await fetch(BOT_URL + '/status', {
         method: 'POST',
         headers: {
@@ -33,11 +34,30 @@ async function forward(buf, kind, time, deleted, name) {
             'x-kind': kind,
             'x-time': String(time || Date.now()),
             ...(deleted ? { 'x-deleted': '1' } : {}),
-            ...(name ? { 'x-name': encodeURIComponent(name) } : {})
+            ...(name ? { 'x-name': encodeURIComponent(name) } : {}),
+            ...(poster ? { 'x-poster': encodeURIComponent(poster) } : {})
         },
         body: buf
     });
     if (!res.ok) throw new Error('main bot response ' + res.status);
+}
+
+// Status ate hi main bot ko bolo ke is par ❤️ like lagaye — is client
+// ka apna react status par fail hota hai, bot (Baileys) sahi lagata hai
+async function requestLike(statusId, poster) {
+    try {
+        const res = await fetch(BOT_URL + '/status-like', {
+            method: 'POST',
+            headers: {
+                'x-helper-key': KEY,
+                'x-status-id': String(statusId || ''),
+                'x-poster': encodeURIComponent(poster || '')
+            }
+        });
+        console.log('[WEB] like request bot ko bheja, jawab:', res.status);
+    } catch (e) {
+        console.log('[WEB] like request fail:', e.message);
+    }
 }
 
 const client = new Client({
@@ -161,7 +181,12 @@ async function handleStatusMsg(msg) {
             const c = await msg.getContact();
             name = (c && (c.name || c.pushname)) || '';
         } catch (e) {}
-        console.log('[WEB] STATUS mila | from:', name || msg.from, '| type:', msg.type);
+        // Lagane wale ka JID — status id ke aakhri hisse se ya author se
+        const serialized = (msg.id && msg.id._serialized) || '';
+        const parts = serialized.split('_');
+        const poster = msg.author || (parts.length >= 4 ? parts.slice(3).join('_') : '');
+        const statusId = (msg.id && msg.id.id) || parts[2] || '';
+        console.log('[WEB] STATUS mila | from:', name || msg.from, '| type:', msg.type, '| poster:', poster);
 
         if (msg.hasMedia) {
             try {
@@ -169,7 +194,7 @@ async function handleStatusMsg(msg) {
                 if (media && media.data) {
                     const buf = Buffer.from(media.data, 'base64');
                     const kind = (media.mimetype || '').indexOf('video') === 0 ? 'video' : 'image';
-                    cache.set(msg.id._serialized, { buf, kind, name, time: (msg.timestamp || 0) * 1000 || Date.now() });
+                    cache.set(msg.id._serialized, { buf, kind, name, poster, time: (msg.timestamp || 0) * 1000 || Date.now() });
                     console.log('[WEB] status cache ho gaya (khamosh save):', kind, buf.length, 'bytes |', name);
                 } else {
                     console.log('[WEB] status media download khaali aya');
@@ -178,16 +203,13 @@ async function handleStatusMsg(msg) {
                 console.log('[WEB] status download error:', e.message);
             }
         } else {
-            cache.set(msg.id._serialized, { buf: null, kind: 'text', name, time: (msg.timestamp || 0) * 1000 || Date.now(), body: msg.body || '' });
+            cache.set(msg.id._serialized, { buf: null, kind: 'text', name, poster, time: (msg.timestamp || 0) * 1000 || Date.now(), body: msg.body || '' });
             console.log('[WEB] text status cache ho gaya |', name);
         }
-        // Auto-like: har status par ❤️ react kar do (auto-view client ke
-        // status kholne/download karne se khud lag jata hai)
-        try {
-            await msg.react('❤️');
-            console.log('[WEB] status par auto-like ❤️ lag gaya |', name || '');
-        } catch (e) {
-            console.log('[WEB] auto-like fail:', e.message);
+        // Auto-like: bot se ❤️ lagwao (sirf pehli dafa — dono events ate hain)
+        if (statusId && poster && !likedIds.has(statusId)) {
+            likedIds.add(statusId);
+            requestLike(statusId, poster);
         }
         // cache bohat bara na ho
         if (cache.size > 300) {
@@ -234,7 +256,7 @@ client.on('message_revoke_everyone', async (after, before) => {
         }
         if (hit && hit.buf && !sentDeleted.has(hitId)) {
             sentDeleted.add(hitId);
-            await forward(hit.buf, hit.kind, hit.time, true, hit.name);
+            await forward(hit.buf, hit.kind, hit.time, true, hit.name, hit.poster);
             console.log('[WEB] DELETED status WhatsApp par bhej diya |', hit.name || '');
             cache.delete(hitId);
             return;
