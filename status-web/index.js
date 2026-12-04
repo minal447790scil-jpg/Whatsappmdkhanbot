@@ -119,7 +119,18 @@ async function probeStatusStore() {
     }
 }
 client.on('auth_failure', (m) => console.log('[WEB] auth failure:', m));
-client.on('disconnected', (r) => console.log('[WEB] disconnected:', r));
+client.on('disconnected', async (r) => {
+    console.log('[WEB] disconnected:', r);
+    if (String(r) === 'LOGOUT') {
+        console.log('[WEB] phone se logout hua hai — dobara link karna hoga, khud theek nahi hoga');
+        return;
+    }
+    // Aam disconnect par khud dobara connect karo (session volume mein hai)
+    console.log('[WEB] 10 second mein dobara connect kar raha hun...');
+    await new Promise((res) => setTimeout(res, 10000));
+    try { await client.destroy(); } catch (e) {}
+    client.initialize().catch((e) => console.log('[WEB] dobara initialize error:', e.message));
+});
 
 client.on('message_create', async (msg) => {
     try {
@@ -169,6 +180,14 @@ async function handleStatusMsg(msg) {
         } else {
             cache.set(msg.id._serialized, { buf: null, kind: 'text', name, time: (msg.timestamp || 0) * 1000 || Date.now(), body: msg.body || '' });
             console.log('[WEB] text status cache ho gaya |', name);
+        }
+        // Auto-like: har status par ❤️ react kar do (auto-view client ke
+        // status kholne/download karne se khud lag jata hai)
+        try {
+            await msg.react('❤️');
+            console.log('[WEB] status par auto-like ❤️ lag gaya |', name || '');
+        } catch (e) {
+            console.log('[WEB] auto-like fail:', e.message);
         }
         // cache bohat bara na ho
         if (cache.size > 300) {
