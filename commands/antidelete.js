@@ -6,11 +6,7 @@ const { writeFile } = require('fs/promises');
 const messageStore = new Map();
 const recentRevokes = new Map();
 const MAX_STORE_SIZE = 1000; // Limit in-memory messages to prevent crashes
-// Persistence ab volume par hai (Railway par sirf /app/sessions
-// mehfooz rehta hai). Pehle ye data/ aur tmp/ mein tha jo har
-// redeploy/restart par ur jata tha — delete-shuda status ka
-// record hi gayab ho jata tha, is liye inbox mein kuch nahi
-// aata tha. Purani jagah se ek dafa import kar lo.
+// Persistence volume par hai (Railway par sirf /app/sessions mehfooz rehta hai).
 const PERSIST_DIR = path.join(__dirname, '../sessions', 'antidelete');
 const CONFIG_PATH = path.join(PERSIST_DIR, 'antidelete.json');
 const MESSAGE_DB_PATH = path.join(PERSIST_DIR, 'messages.json');
@@ -23,30 +19,29 @@ try {
     if (!fs.existsSync(MESSAGE_DB_PATH) && fs.existsSync(LEGACY_MESSAGE_DB_PATH)) fs.copyFileSync(LEGACY_MESSAGE_DB_PATH, MESSAGE_DB_PATH);
 } catch (err) {}
 
-const toBold = (text) => {
-    const boldChars = {
-        'a': '𝗮', 'b': '𝗯', 'c': '𝗰', 'd': '𝗱', 'e': '𝗲', 'f': '𝗳', 'g': '𝗴', 'h': '𝗵', 'i': '𝗶', 'j': '𝗷', 'k': '𝗸', 'l': '𝗹', 'm': '𝗺', 'n': '𝗻', 'o': '𝗼', 'p': '𝗽', 'q': '𝗾', 'r': '𝗿', 's': '𝘀', 't': '𝘁', 'u': '𝘂', 'v': '𝘃', 'w': '𝘄', 'x': '𝘅', 'y': '𝘆', 'z': '𝘇',
-        'A': '𝗔', 'B': '𝗕', 'C': '𝗖', 'D': '𝗗', 'E': '𝗘', 'F': '𝗙', 'G': '𝗚', 'H': '𝗛', 'I': '𝗜', 'J': '𝗝', 'K': '𝗞', 'L': '𝗟', 'M': '𝗠', 'N': '𝗡', 'O': '𝗢', 'P': '𝗣', 'Q': '𝗤', 'R': '𝗥', 'S': '𝘀', 't': '𝘁', 'u': '𝘂', 'v': '𝘃', 'w': '𝘄', 'x': '𝘅', 'y': '𝘆', 'z': '𝘇',
-        '0': '𝟬', '1': '𝟭', '2': '𝟮', '3': '𝟯', '4': '𝟰', '5': '𝟱', '6': '𝟲', '7': '𝟳', '8': '𝟴', '9': '𝟵'
-    };
-    return text.split('').map(c => boldChars[c] || c).join('');
-};
+// FIX: pehle 'S' ghalat glyph deta tha aur T-Z (capital) bold hi nahi hote the.
+const BOLD_UPPER = ['𝗔','𝗕','𝗖','𝗗','𝗘','𝗙','𝗚','𝗛','𝗜','𝗝','𝗞','𝗟','𝗠','𝗡','𝗢','𝗣','𝗤','𝗥','𝗦','𝗧','𝗨','𝗩','𝗪','𝗫','𝗬','𝗭'];
+const BOLD_LOWER = ['𝗮','𝗯','𝗰','𝗱','𝗲','𝗳','𝗴','𝗵','𝗶','𝗷','𝗸','𝗹','𝗺','𝗻','𝗼','𝗽','𝗾','𝗿','𝘀','𝘁','𝘂','𝘃','𝘄','𝘅','𝘆','𝘇'];
+const BOLD_DIGIT = ['𝟬','𝟭','𝟮','𝟯','𝟰','𝟱','𝟲','𝟳','𝟴','𝟵'];
+const toBold = (text) => String(text).split('').map((c) => {
+    if (c >= 'A' && c <= 'Z') return BOLD_UPPER[c.charCodeAt(0) - 65];
+    if (c >= 'a' && c <= 'z') return BOLD_LOWER[c.charCodeAt(0) - 97];
+    if (c >= '0' && c <= '9') return BOLD_DIGIT[c.charCodeAt(0) - 48];
+    return c;
+}).join('');
 
-// Ensure tmp dir exists
+// Ensure media dir exists
 if (!fs.existsSync(TEMP_MEDIA_DIR)) {
     fs.mkdirSync(TEMP_MEDIA_DIR, { recursive: true });
 }
 
-// Function to get folder size in MB
 const getFolderSizeInMB = (folderPath) => {
     try {
         const files = fs.readdirSync(folderPath);
         let totalSize = 0;
         for (const file of files) {
             const filePath = path.join(folderPath, file);
-            if (fs.statSync(filePath).isFile()) {
-                totalSize += fs.statSync(filePath).size;
-            }
+            if (fs.statSync(filePath).isFile()) totalSize += fs.statSync(filePath).size;
         }
         return totalSize / (1024 * 1024);
     } catch (err) {
@@ -54,14 +49,12 @@ const getFolderSizeInMB = (folderPath) => {
     }
 };
 
-// Function to clean temp folder if size exceeds 100MB
+// Media folder 500MB se bada ho to saaf
 const cleanTempFolderIfLarge = () => {
     try {
         if (getFolderSizeInMB(TEMP_MEDIA_DIR) > 500) {
             const files = fs.readdirSync(TEMP_MEDIA_DIR);
-            for (const file of files) {
-                fs.unlinkSync(path.join(TEMP_MEDIA_DIR, file));
-            }
+            for (const file of files) fs.unlinkSync(path.join(TEMP_MEDIA_DIR, file));
         }
     } catch (err) {}
 };
@@ -83,14 +76,15 @@ function saveAntideleteConfig(config) {
         fs.writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2));
     } catch (err) {}
 }
+
 function loadMessages() {
     try {
         if (!fs.existsSync(MESSAGE_DB_PATH)) {
             fs.writeFileSync(MESSAGE_DB_PATH, JSON.stringify({}, null, 2));
         }
-        return JSON.parse(fs.readFileSync(MESSAGE_DB_PATH, "utf8"));
+        return JSON.parse(fs.readFileSync(MESSAGE_DB_PATH, 'utf8'));
     } catch (err) {
-        console.error("Load Messages Error:", err);
+        console.error('Load Messages Error:', err);
         return {};
     }
 }
@@ -99,7 +93,7 @@ function saveMessages(data) {
     try {
         fs.writeFileSync(MESSAGE_DB_PATH, JSON.stringify(data, null, 2));
     } catch (err) {
-        console.error("Save Messages Error:", err);
+        console.error('Save Messages Error:', err);
     }
 }
 
@@ -110,21 +104,16 @@ function cleanupMessages() {
 
     for (const id in db) {
         if (now - db[id].timestamp > 30 * 24 * 60 * 60 * 1000) {
-
             if (db[id].mediaPath && fs.existsSync(db[id].mediaPath)) {
-                try {
-                    fs.unlinkSync(db[id].mediaPath);
-                } catch {}
+                try { fs.unlinkSync(db[id].mediaPath); } catch {}
             }
-
             delete db[id];
             changed = true;
         }
     }
 
     if (changed) saveMessages(db);
-}   // 👈 Yeh closing bracket missing hai
-
+}
 
 async function handleAntideleteCommand(sock, chatId, message, isAdmin, botData, saveBotData, userId, args) {
     const config = loadAntideleteConfig();
@@ -132,13 +121,13 @@ async function handleAntideleteCommand(sock, chatId, message, isAdmin, botData, 
 
     if (!match) {
         return sock.sendMessage(chatId, {
-            text: `╭━━━〔 ${toBold("ANTI-DELETE SETUP")} 〕━━━┈⊷\n` +
-                   `┃ ⋄ ${toBold("Status:")} ${config.enabled ? '✅ Enabled' : '❌ Disabled'}\n` +
+            text: `╭━━━〔 ${toBold('ANTI-DELETE SETUP')} 〕━━━┈⊷\n` +
+                   `┃ ⋄ ${toBold('Status:')} ${config.enabled ? '✅ Enabled' : '❌ Disabled'}\n` +
                    `┃\n` +
-                   `┃ ⋄ ${toBold(".antidelete on")} - Enable\n` +
-                   `┃ ⋄ ${toBold(".antidelete off")} - Disable\n` +
+                   `┃ ⋄ ${toBold('.antidelete on')} - Enable\n` +
+                   `┃ ⋄ ${toBold('.antidelete off')} - Disable\n` +
                    `╰━━━━━━━━━━━━━━━━━━┈⊷`
-        }, {quoted: message});
+        }, { quoted: message });
     }
 
     if (match === 'on') {
@@ -146,24 +135,19 @@ async function handleAntideleteCommand(sock, chatId, message, isAdmin, botData, 
     } else if (match === 'off') {
         config.enabled = false;
     } else {
-        return sock.sendMessage(chatId, { text: '*Invalid command. Use .antidelete to see usage.*' }, {quoted:message});
+        return sock.sendMessage(chatId, { text: '*Invalid command. Use .antidelete to see usage.*' }, { quoted: message });
     }
 
     saveAntideleteConfig(config);
-    return sock.sendMessage(chatId, { text: `*Antidelete ${match === 'on' ? 'enabled' : 'disabled'}*` }, {quoted:message});
+    return sock.sendMessage(chatId, { text: `*Antidelete ${match === 'on' ? 'enabled' : 'disabled'}*` }, { quoted: message });
 }
 
-// Jis media node ke paas mediaKey hi nahi, us ka download
-// kabhi kamyab nahi ho sakta — WhatsApp view-once ko linked
-// devices par aksar baghair mediaKey ke bhejta hai. Aisi copy
-// par download ki koshish sirf error spam karti hai, is liye
-// khamoshi se skip karo (null wapas). Aam media ke paas key
-// hoti hai — wo bilkul waisa hi download hoga jaisa pehle tha.
-// mediaKey har mumkin surat mein asal 32-byte Buffer banao.
-// rc14 mein key kabhi base64 STRING ya {data:"base64..."} ki
-// surat mein bhi aati hai — purana code use ghalat bytes bana
-// kar deta tha, jis se AES "bad decrypt" error aata tha aur
-// status ki media save hi nahi hoti thi (logs 2026-12-03).
+// ---------------------------------------------------------------
+// Media helpers
+// ---------------------------------------------------------------
+
+// mediaKey har surat mein asal 32-byte Buffer (rc14 mein key kabhi
+// Buffer, Uint8Array, base64 string ya {data:...} hoti hai).
 function keyToBuffer(k) {
     try {
         if (!k) return null;
@@ -183,25 +167,61 @@ function hasMediaKey(node) {
     return !!buf && buf.length === 32;
 }
 
-// FIX (rc14 audit): pehle sirf key check hoti thi — keyed
-// lekin pathless node (na url, na directPath) par
-// downloadContentFromMessage "No valid media URL or
-// directPath present in message" phenkta tha aur wo error
-// spam banta tha. Ab download tab hi try hoga jab node
-// mukammal ho: key + location dono. Aur key ko Buffer bana
-// kar bhejo taake rc14 ka getMediaKeys plain-object key par
-// fail na ho.
-function isDownloadable(node) {
-    return hasMediaKey(node) && !!(node.url || node.directPath || node.thumbnailDirectPath);
+// Har wrapper utar kar asli message nikalo (pehle sirf EK level utarta tha,
+// aur status/ephemeral/view-once ke andar wrapper hone par media miss ho jata tha).
+const WRAPPERS = ['ephemeralMessage', 'viewOnceMessage', 'viewOnceMessageV2', 'viewOnceMessageV2Extension', 'documentWithCaptionMessage'];
+function unwrapMessage(m) {
+    let cur = m;
+    for (let i = 0; i < 6 && cur; i++) {
+        const k = WRAPPERS.find((w) => cur[w]?.message);
+        if (!k) break;
+        cur = cur[k].message;
+    }
+    return cur;
 }
 
-async function downloadIfKeyed(node, type) {
-    if (!isDownloadable(node)) return null;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function downloadOnce(node, type) {
     const fixed = { ...node, mediaKey: keyToBuffer(node.mediaKey) };
     const stream = await downloadContentFromMessage(fixed, type);
     let buffer = Buffer.from([]);
     for await (const chunk of stream) buffer = Buffer.concat([buffer, chunk]);
     return buffer;
+}
+
+// Download ki koshish 3 baar (status ki media kabhi kabhi aate hi CDN par
+// tayyar nahi hoti). Nakami par error phenkta hai jis mein ASAL WAJAH hoti hai,
+// taake logs aur delete-report mein dikhe.
+async function downloadWithRetry(node, type) {
+    if (!node) throw new Error('media node nahi mila');
+    if (!hasMediaKey(node)) throw new Error('mediaKey nahi aayi (WhatsApp ne is device ko key nahi bheji)');
+    if (!(node.url || node.directPath)) throw new Error('url/directPath nahi hai (media is device tak nahi pahunchi)');
+    let lastErr = null;
+    for (let i = 0; i < 3; i++) {
+        try {
+            const buf = await downloadOnce(node, type);
+            if (buf && buf.length > 0) return buf;
+            throw new Error('khali file mili');
+        } catch (e) {
+            lastErr = e;
+            if (i < 2) await sleep(1500 * (i + 1));
+        }
+    }
+    throw new Error('download fail (3 koshish): ' + (lastErr && lastErr.message));
+}
+
+const MEDIA_KINDS = {
+    imageMessage: { type: 'image', ext: 'jpg' },
+    stickerMessage: { type: 'sticker', ext: 'webp' },
+    videoMessage: { type: 'video', ext: 'mp4' },
+    audioMessage: { type: 'audio', ext: 'mp3' }
+};
+
+function isStatusMessage(message) {
+    const jid = message.key?.remoteJid || '';
+    return jid === 'status@broadcast' || message.broadcast === true ||
+        (!!message.key?.participant && !jid.endsWith('@g.us') && !jid.endsWith('@newsletter') && !jid.endsWith('@broadcast'));
 }
 
 async function storeMessage(message) {
@@ -210,98 +230,75 @@ async function storeMessage(message) {
         if (!config.enabled || !message.key?.id) return;
 
         const messageId = message.key.id;
+        const remoteJid = message.key.remoteJid || '';
         let content = '';
         let mediaType = '';
         let mediaPath = '';
-        const sender = message.key.participant || message.key.remoteJid;
+        let mediaNote = '';
+        const sender = message.key.participant || remoteJid;
+        const isStatus = isStatusMessage(message);
 
-        const msg = message.message?.ephemeralMessage?.message || 
-                    message.message?.viewOnceMessage?.message || 
-                    message.message?.viewOnceMessageV2?.message || 
-                    message.message?.viewOnceMessageV2Extension?.message || 
-                    message.message;
-
+        const msg = unwrapMessage(message.message);
         if (!msg) return;
 
         if (msg.conversation) {
             content = msg.conversation;
         } else if (msg.extendedTextMessage?.text) {
             content = msg.extendedTextMessage.text;
-        } else if (msg.imageMessage) {
-            mediaType = 'image';
-            content = msg.imageMessage.caption || '';
-            try {
-                const buffer = await downloadIfKeyed(msg.imageMessage, 'image');
-                if (buffer) {
-                    mediaPath = path.join(TEMP_MEDIA_DIR, `${messageId}.jpg`);
+        } else {
+            const kindKey = Object.keys(MEDIA_KINDS).find((k) => msg[k]);
+            if (kindKey) {
+                const { type, ext } = MEDIA_KINDS[kindKey];
+                const node = msg[kindKey];
+                mediaType = type;
+                if (type === 'image' || type === 'video') content = node.caption || '';
+                try {
+                    const buffer = await downloadWithRetry(node, type);
+                    mediaPath = path.join(TEMP_MEDIA_DIR, `${messageId}.${ext}`);
                     await writeFile(mediaPath, buffer);
+                } catch (e) {
+                    mediaPath = '';
+                    mediaNote = e.message;
+                    console.log('[ANTIDELETE] media save nahi hui:', messageId, '|', type, '|', e.message);
                 }
-            } catch (e) { console.error('Antidelete download error:', e); }
-        } else if (msg.stickerMessage) {
-            mediaType = 'sticker';
-            try {
-                const buffer = await downloadIfKeyed(msg.stickerMessage, 'sticker');
-                if (buffer) {
-                    mediaPath = path.join(TEMP_MEDIA_DIR, `${messageId}.webp`);
-                    await writeFile(mediaPath, buffer);
-                }
-            } catch (e) { console.error('Antidelete download error:', e); }
-        } else if (msg.videoMessage) {
-            mediaType = 'video';
-            content = msg.videoMessage.caption || '';
-            try {
-                const buffer = await downloadIfKeyed(msg.videoMessage, 'video');
-                if (buffer) {
-                    mediaPath = path.join(TEMP_MEDIA_DIR, `${messageId}.mp4`);
-                    await writeFile(mediaPath, buffer);
-                }
-            } catch (e) { console.error('Antidelete download error:', e); }
-        } else if (msg.audioMessage) {
-            mediaType = 'audio';
-            try {
-                const buffer = await downloadIfKeyed(msg.audioMessage, 'audio');
-                if (buffer) {
-                    mediaPath = path.join(TEMP_MEDIA_DIR, `${messageId}.mp3`);
-                    await writeFile(mediaPath, buffer);
-                }
-            } catch (e) { console.error('Antidelete download error:', e); }
+            }
         }
 
-        // Prune old messages if store is too large
+        // Pichli (in-memory) store ko chhota rakho
         if (messageStore.size >= MAX_STORE_SIZE) {
             const firstKey = messageStore.keys().next().value;
             messageStore.delete(firstKey);
         }
-const db = loadMessages();
 
-db[messageId] = {
-    content,
-    mediaType,
-    mediaPath,
-    sender,
-    isStatus: message.key.remoteJid === 'status@broadcast' || message.broadcast === true || (!!message.key.participant && !message.key.remoteJid.endsWith('@g.us') && !message.key.remoteJid.endsWith('@newsletter') && !message.key.remoteJid.endsWith('@broadcast')),
-    group: message.key.remoteJid.endsWith('@g.us')
-        ? message.key.remoteJid
-        : null,
-    timestamp: Date.now()
-};
-
-saveMessages(db);
-
+        const db = loadMessages();
+        db[messageId] = {
+            content,
+            mediaType,
+            mediaPath,
+            mediaNote,
+            sender,
+            isStatus,
+            group: remoteJid.endsWith('@g.us') ? remoteJid : null,
+            timestamp: Date.now()
+        };
+        saveMessages(db);
 
         messageStore.set(messageId, {
             content,
             mediaType,
             mediaPath,
             sender,
-            group: message.key.remoteJid.endsWith('@g.us') ? message.key.remoteJid : null,
+            group: remoteJid.endsWith('@g.us') ? remoteJid : null,
             timestamp: new Date().toISOString()
         });
 
-        if (message.key.remoteJid === 'status@broadcast' || message.broadcast === true || (!!message.key.participant && !message.key.remoteJid.endsWith('@g.us') && !message.key.remoteJid.endsWith('@newsletter') && !message.key.remoteJid.endsWith('@broadcast'))) {
-            console.log('[ANTIDELETE] status stored:', messageId, '| jid:', message.key.remoteJid, '| media:', mediaType || 'text', '| mediaSaved:', mediaPath ? 'yes' : 'no');
+        if (isStatus) {
+            console.log('[ANTIDELETE] status stored:', messageId, '| jid:', remoteJid, '| media:', mediaType || 'text', '| mediaSaved:', mediaPath ? 'yes' : 'no');
         }
-    } catch (err) {}
+    } catch (err) {
+        // Pehle yahan khamoshi thi — ab asli wajah logs mein aayegi.
+        console.log('[ANTIDELETE] storeMessage error:', err && err.message);
+    }
 }
 
 async function handleMessageRevocation(sock, revocationMessage) {
@@ -311,8 +308,7 @@ async function handleMessageRevocation(sock, revocationMessage) {
 
         const messageId = revocationMessage.message.protocolMessage.key.id;
         console.log('[ANTIDELETE] revoke seen:', messageId, '| jid:', revocationMessage.key.remoteJid);
-        // Ek hi delete kabhi kabhi do raaston se aa jata hai
-        // (batch loop + main handler) — report do dafa na jaye.
+        // Ek hi delete do raaston se aa sakta hai — report do dafa na jaye.
         if (recentRevokes.has(messageId) && Date.now() - recentRevokes.get(messageId) < 60000) {
             console.log('[ANTIDELETE] duplicate revoke ignored:', messageId);
             return;
@@ -324,73 +320,58 @@ async function handleMessageRevocation(sock, revocationMessage) {
         if (deletedBy.includes(sock.user.id) || deletedBy === ownerNumber) return;
 
         const db = loadMessages();
-const original = db[messageId];
-        if (!original) { console.log('[ANTIDELETE] revoked message not in store:', messageId, revocationMessage.key.remoteJid); return; }
+        const original = db[messageId];
+        if (!original) {
+            console.log('[ANTIDELETE] revoked message not in store:', messageId, revocationMessage.key.remoteJid);
+            return;
+        }
 
         const sender = original.sender;
         const senderName = sender.split('@')[0];
-        
         const isStatus = revocationMessage.key.remoteJid === 'status@broadcast' || revocationMessage.broadcast === true || !!original.isStatus;
-        
+        const timeStr = new Date().toLocaleTimeString('en-PK', {
+            timeZone: 'Asia/Karachi', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true
+        });
+
         let report;
+        if (isStatus) {
+            report = `🗑️ *DELETED STATUS*\n\n👤 *From:* @${senderName}\n\n🕒 *Time:* ${timeStr}\n\n`;
+        } else {
+            report = `╭━━━〔 ${toBold('ANTI-DELETE REPORT')} 〕━━━┈⊷\n` +
+                `┃ 👤 ${toBold('Sender:')} @${senderName}\n` +
+                `┃ 🗑️ ${toBold('Deleted By:')} @${deletedBy.split('@')[0]}\n` +
+                `┃ 🕒 ${toBold('Time:')} ${timeStr}\n` +
+                `┃ 📂 ${toBold('Type:')} ${original.mediaType || 'Text'}\n` +
+                `╰━━━━━━━━━━━━━━━━━━┈⊷\n\n`;
+        }
 
-if (isStatus) {
-    report =
-`🗑️ *DELETED STATUS*
+        if (original.content) {
+            report += isStatus
+                ? `📝 *Status Content:*\n${original.content}`
+                : `📝 ${toBold('Message Content:')}\n${original.content}`;
+        }
 
-👤 *From:* @${senderName}
-
-🕒 *Time:* ${new Date().toLocaleTimeString("en-PK", {
-    timeZone: "Asia/Karachi",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: true
-})}
-
-`;
-} else {
-    report = `╭━━━〔 ${toBold("ANTI-DELETE REPORT")} 〕━━━┈⊷
-┃ 👤 ${toBold("Sender:")} @${senderName}
-┃ 🗑️ ${toBold("Deleted By:")} @${deletedBy.split('@')[0]}
-┃ 🕒 ${toBold("Time:")} ${new Date().toLocaleTimeString("en-PK", {
-    timeZone: "Asia/Karachi",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: true
-})}
-┃ 📂 ${toBold("Type:")} ${original.mediaType || 'Text'}
-╰━━━━━━━━━━━━━━━━━━┈⊷
-
-`;
-}
-
-         if (original.content) {
-    report += isStatus
-        ? `📝 *Status Content:*\n${original.content}`
-        : `📝 ${toBold("Message Content:")}\n${original.content}`;
-}
+        // Media thi lekin save nahi hui to wajah saaf batao
+        const mediaMissing = original.mediaType && !(original.mediaPath && fs.existsSync(original.mediaPath));
+        if (mediaMissing) {
+            report += `\n\n⚠️ *Media save nahi ho saki.*${original.mediaNote ? '\nWajah: ' + original.mediaNote : ''}`;
+        }
 
         await sock.sendMessage(ownerNumber, { text: report, mentions: [deletedBy, sender] });
-        console.log('[ANTIDELETE] report sent:', messageId, '| status:', isStatus, '| media:', original.mediaType || 'text', '| mediaSaved:', original.mediaPath ? 'yes' : 'no');
+        console.log('[ANTIDELETE] report sent:', messageId, '| status:', isStatus, '| media:', original.mediaType || 'text', '| mediaSaved:', mediaMissing ? 'no' : (original.mediaType ? 'yes' : 'n/a'));
 
-        if (original.mediaType && fs.existsSync(original.mediaPath)) {
+        if (original.mediaType && !mediaMissing) {
             const mediaOptions = {
-    caption: isStatus
-        ? `🗑️ *Deleted Status From:* @${senderName}`
-        : `*Deleted ${original.mediaType}* from @${senderName}`,
-    mentions: [sender]
-};
+                caption: isStatus
+                    ? `🗑️ *Deleted Status From:* @${senderName}`
+                    : `*Deleted ${original.mediaType}* from @${senderName}`,
+                mentions: [sender]
+            };
             if (original.mediaType === 'image') await sock.sendMessage(ownerNumber, { image: { url: original.mediaPath }, ...mediaOptions });
             else if (original.mediaType === 'sticker') await sock.sendMessage(ownerNumber, { sticker: { url: original.mediaPath }, ...mediaOptions });
             else if (original.mediaType === 'video') await sock.sendMessage(ownerNumber, { video: { url: original.mediaPath }, ...mediaOptions });
             else if (original.mediaType === 'audio') await sock.sendMessage(ownerNumber, { audio: { url: original.mediaPath }, mimetype: 'audio/mp4', ...mediaOptions });
-            
-            
         }
-     //   delete db[messageId];
-//saveMessages(db);
     } catch (err) { console.log('[ANTIDELETE] revocation error:', err.message); }
 }
 
