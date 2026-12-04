@@ -69,7 +69,7 @@ client.on('ready', () => {
     console.log('[WEB] READY — asal WhatsApp Web client connected hai');
     setTimeout(openUpdatesTab, 15000);
     setTimeout(probeStatusStore, 45000);
-    setInterval(probeStatusStore, 120000);
+    setTimeout(probeStatusStore, 165000);
 });
 
 // Updates tab kholo jese banda khud kholta hai — WhatsApp Web status
@@ -134,8 +134,8 @@ client.on('message_create', async (msg) => {
 client.on('message', async (msg) => {
     try {
         const isStatus = !!(msg.isStatus || msg.from === 'status@broadcast' || msg.broadcast);
-        console.log('[WEB] message | from:', msg.from, '| isStatus:', isStatus, '| type:', msg.type, '| hasMedia:', !!msg.hasMedia);
         if (!isStatus) return;
+        console.log('[WEB] message | from:', msg.from, '| isStatus:', isStatus, '| type:', msg.type, '| hasMedia:', !!msg.hasMedia);
         await handleStatusMsg(msg);
     } catch (e) {
         console.log('[WEB] message handler error:', e.message);
