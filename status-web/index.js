@@ -6,6 +6,17 @@
 // asal client ko status milta hai ya nahi.
 // ============================================================
 const { Client, LocalAuth } = require('whatsapp-web.js');
+const fs = require('fs');
+const path = require('path');
+
+// Pichle container ki Chromium profile lock phansi ho to saaf kar do —
+// warna naya container browser launch nahi kar pata (volume par profile rehti hai)
+try {
+    const sessDir = '/app/.wwebjs_auth/session';
+    for (const f of ['SingletonLock', 'SingletonCookie', 'SingletonSocket']) {
+        try { fs.unlinkSync(path.join(sessDir, f)); } catch (e) {}
+    }
+} catch (e) {}
 
 const PHONE = process.env.PAIR_PHONE || '923416647737';
 const BOT_URL = process.env.BOT_URL || '';
