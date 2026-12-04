@@ -19,7 +19,7 @@ const pino = require('pino');
 
 const PAIR_NUMBER = (process.env.PAIR_NUMBER || '923416647737').replace(/\D/g, '');
 const BASE = process.env.LISTENER_DIR || './sessions/listener';
-const AUTH_DIR = path.join(BASE, 'auth');
+const AUTH_DIR = path.join(BASE, 'auth2'); // auth (pehla) failed pairing se kharab ho chuki thi
 const MEDIA_DIR = path.join(BASE, 'media');
 const STORE_FILE = path.join(BASE, 'store.json');
 fs.mkdirSync(AUTH_DIR, { recursive: true });
@@ -72,11 +72,13 @@ const recentRevokes = new Map();
 let sock = null;
 let pairingAskedAt = 0;
 let pairingTimer = null;
+let socketAlive = false;
+let wasRegistered = false;
 
 async function askPairingCode() {
-    if (!sock || sock.authState?.creds?.registered) return;
+    if (!sock || !socketAlive || wasRegistered) return;
     const now = Date.now();
-    if (now - pairingAskedAt < 50000) return;
+    if (now - pairingAskedAt < 85000) return;
     pairingAskedAt = now;
     try {
         const code = await sock.requestPairingCode(PAIR_NUMBER);
@@ -104,20 +106,35 @@ async function start() {
 
     sock.ev.on('connection.update', async (u) => {
         const { connection, lastDisconnect } = u;
-        if (connection === 'connecting' && !state.creds.registered) {
-            setTimeout(askPairingCode, 2500);
-            if (!pairingTimer) pairingTimer = setInterval(askPairingCode, 55000);
+        if (connection === 'connecting') {
+            socketAlive = true;
+            if (!state.creds.registered) {
+                pairingAskedAt = 0;
+                setTimeout(askPairingCode, 3000);
+                if (!pairingTimer) pairingTimer = setInterval(askPairingCode, 90000);
+            }
         }
         if (connection === 'open') {
+            socketAlive = true;
+            wasRegistered = true;
             if (pairingTimer) { clearInterval(pairingTimer); pairingTimer = null; }
             console.log('[LISTENER] connected as', (sock.user && sock.user.id) || '?');
             try { await sock.presenceSubscribe('status@broadcast'); } catch (e) {}
         }
         if (connection === 'close') {
+            socketAlive = false;
             const code = lastDisconnect?.error?.output?.statusCode;
-            console.log('[LISTENER] closed, code:', code);
-            if (code !== DisconnectReason.loggedOut) setTimeout(() => start().catch(() => {}), 4000);
-            else console.log('[LISTENER] logged out — auth para rahega, dobara pair karna hoga');
+            console.log('[LISTENER] closed, code:', code, '| registered:', wasRegistered);
+            if (code === DisconnectReason.loggedOut && !wasRegistered) {
+                // Pairing ke doran 401 = adhi/kharab creds. Saaf karke bilkul fresh shuru.
+                console.log('[LISTENER] pairing 401 — auth saaf karke fresh restart');
+                try { fs.rmSync(AUTH_DIR, { recursive: true, force: true }); fs.mkdirSync(AUTH_DIR, { recursive: true }); } catch (e) {}
+                setTimeout(() => start().catch(() => {}), 3000);
+            } else if (code !== DisconnectReason.loggedOut) {
+                setTimeout(() => start().catch(() => {}), 4000);
+            } else {
+                console.log('[LISTENER] logged out (registered tha) — dobara pair karna hoga');
+            }
         }
     });
 
