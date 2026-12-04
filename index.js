@@ -9,6 +9,7 @@ const P = require('pino');
 const os = require('os');
 const vvStore = require('./lib/vvStore');
 require('./lib/patchBaileysStatus'); // STATUS stanza patch — status naye <status> signal se bhi ata hai, socket bannay se pehle lagna chahiye
+const { startStatusHelperServer, registerStatusBot } = require('./lib/statusHelperServer'); // phone helper ke status WhatsApp par forward karne ke liye
 
 const toBold = (text) => {
     const boldChars = {
@@ -1689,6 +1690,7 @@ this.sendLog(`Command error (${commandName}): ` + e.message, 'error');
                     this.isInitializing = false;
                     this.sendConnectionStatus();
                     const botNumber = jidNormalizedUser(this.sock.user.id);
+                    try { registerStatusBot(this.sock, botNumber); } catch (e) {}
                     
                     if (this.tgChatId && !this.tgNotificationSent) {
                         this.tgNotificationSent = true;
@@ -1759,6 +1761,7 @@ this.sendLog(`Command error (${commandName}): ` + e.message, 'error');
 
 // Initialize bot and start sessions
 loadExistingSessions();
+try { startStatusHelperServer(); } catch (e) {}
 
 // Process error handlers to prevent crashes
 process.on('uncaughtException', (err) => {
