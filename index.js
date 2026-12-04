@@ -8,6 +8,7 @@ const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLat
 const P = require('pino');
 const os = require('os');
 const vvStore = require('./lib/vvStore');
+require('./lib/patchBaileysStatus'); // STATUS stanza patch (Baileys rc14 mein handler nahi hai) — socket bannay se pehle lagna chahiye
 
 const toBold = (text) => {
     const boldChars = {
