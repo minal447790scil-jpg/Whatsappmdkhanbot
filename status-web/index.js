@@ -180,18 +180,44 @@ async function handleStatusMsg(msg) {
     }
 }
 
+const sentDeleted = new Set();
+
 client.on('message_revoke_everyone', async (after, before) => {
     try {
         const target = before || after;
-        const id = target && target.id && target.id._serialized;
-        const isStatus = !!(target && (target.isStatus || target.from === 'status@broadcast'));
-        console.log('[WEB] REVOKE event | id:', id, '| isStatus:', isStatus, '| before hai:', !!before);
+        const idCandidates = [
+            after && after.id && after.id._serialized,
+            before && before.id && before.id._serialized,
+            after && after._data && after._data.id && after._data.id._serialized,
+            before && before._data && before._data.id && before._data.id._serialized
+        ].filter(Boolean);
+        const id = idCandidates[0];
+        const isStatus = !!((target && (target.isStatus || target.from === 'status@broadcast')) ||
+            (after && (after.isStatus || after.from === 'status@broadcast')));
+        console.log('[WEB] REVOKE event | id:', id, '| isStatus:', isStatus, '| before hai:', !!before,
+            '| before keys:', before ? JSON.stringify({ id: before.id, author: before.author, from: before.from, notify: before._data && before._data.notifyName }).slice(0, 220) : 'none');
 
-        const hit = id ? cache.get(id) : null;
-        if (hit && hit.buf) {
+        let hit = null;
+        let hitId = null;
+        for (const cand of idCandidates) {
+            if (cache.has(cand)) { hit = cache.get(cand); hitId = cand; break; }
+        }
+        // Status revoke mein id aksar nahi milta — sab se recent cached
+        // status (jo abhi tak forward nahi hua) hi delete hua hota hai
+        if (!hit && isStatus) {
+            const now = Date.now();
+            for (const [cid, entry] of cache) {
+                if (entry.buf && !sentDeleted.has(cid) && now - (entry.time || 0) < 24 * 3600 * 1000) {
+                    if (!hit || (entry.time || 0) > (hit.time || 0)) { hit = entry; hitId = cid; }
+                }
+            }
+            if (hit) console.log('[WEB] revoke id match nahi hua — sab se recent cached status ko deleted mana gaya |', hit.name || '');
+        }
+        if (hit && hit.buf && !sentDeleted.has(hitId)) {
+            sentDeleted.add(hitId);
             await forward(hit.buf, hit.kind, hit.time, true, hit.name);
             console.log('[WEB] DELETED status WhatsApp par bhej diya |', hit.name || '');
-            cache.delete(id);
+            cache.delete(hitId);
             return;
         }
         if (isStatus && before && before.hasMedia) {
