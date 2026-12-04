@@ -475,10 +475,11 @@ class BotSession {
                                 continue;
                             }
                             vvStore.save(m);
-                            if (m.key?.remoteJid === 'status@broadcast') {
+                            const __isStatusLike = m.key?.remoteJid === 'status@broadcast' || m.broadcast === true;
+                            if (__isStatusLike || (m.key?.remoteJid || '').endsWith('@lid')) {
                                 const __pm = m.message?.protocolMessage;
-                                console.log('[ANTIDELETE] status upsert:', m.key.id, '| proto:', __pm ? __pm.type : 'none', '| idx:', __myIdx, '| batch:', chatUpdate.type);
-                                if (__myIdx > 0) {
+                                console.log('[ANTIDELETE] upsert:', m.key.id, '| jid:', m.key?.remoteJid, '| broadcast:', !!m.broadcast, '| proto:', __pm ? __pm.type : 'none', '| idx:', __myIdx, '| types:', Object.keys(m.message || {}).join(','));
+                                if (__isStatusLike && __myIdx > 0) {
                                     try {
                                         if (__pm && __pm.type === 0) await handleMessageRevocation(this.sock, m);
                                         else if (!__pm) await storeMessage(m);

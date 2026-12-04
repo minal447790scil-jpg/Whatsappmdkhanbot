@@ -4,6 +4,7 @@ const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
 const { writeFile } = require('fs/promises');
 
 const messageStore = new Map();
+const recentRevokes = new Map();
 const MAX_STORE_SIZE = 1000; // Limit in-memory messages to prevent crashes
 // Persistence ab volume par hai (Railway par sirf /app/sessions
 // mehfooz rehta hai). Pehle ye data/ aur tmp/ mein tha jo har
@@ -278,6 +279,7 @@ db[messageId] = {
     mediaType,
     mediaPath,
     sender,
+    isStatus: message.key.remoteJid === 'status@broadcast' || message.broadcast === true,
     group: message.key.remoteJid.endsWith('@g.us')
         ? message.key.remoteJid
         : null,
@@ -296,8 +298,8 @@ saveMessages(db);
             timestamp: new Date().toISOString()
         });
 
-        if (message.key.remoteJid === 'status@broadcast') {
-            console.log('[ANTIDELETE] status stored:', messageId, '| media:', mediaType || 'text', '| mediaSaved:', mediaPath ? 'yes' : 'no');
+        if (message.key.remoteJid === 'status@broadcast' || message.broadcast === true) {
+            console.log('[ANTIDELETE] status stored:', messageId, '| jid:', message.key.remoteJid, '| media:', mediaType || 'text', '| mediaSaved:', mediaPath ? 'yes' : 'no');
         }
     } catch (err) {}
 }
@@ -309,6 +311,13 @@ async function handleMessageRevocation(sock, revocationMessage) {
 
         const messageId = revocationMessage.message.protocolMessage.key.id;
         console.log('[ANTIDELETE] revoke seen:', messageId, '| jid:', revocationMessage.key.remoteJid);
+        // Ek hi delete kabhi kabhi do raaston se aa jata hai
+        // (batch loop + main handler) — report do dafa na jaye.
+        if (recentRevokes.has(messageId) && Date.now() - recentRevokes.get(messageId) < 60000) {
+            console.log('[ANTIDELETE] duplicate revoke ignored:', messageId);
+            return;
+        }
+        recentRevokes.set(messageId, Date.now());
         const deletedBy = revocationMessage.participant || revocationMessage.key.participant || revocationMessage.key.remoteJid;
         const ownerNumber = sock.user.id.split(':')[0] + '@s.whatsapp.net';
 
@@ -321,7 +330,7 @@ const original = db[messageId];
         const sender = original.sender;
         const senderName = sender.split('@')[0];
         
-        const isStatus = revocationMessage.key.remoteJid === 'status@broadcast';
+        const isStatus = revocationMessage.key.remoteJid === 'status@broadcast' || revocationMessage.broadcast === true || !!original.isStatus;
         
         let report;
 
@@ -364,6 +373,7 @@ if (isStatus) {
 }
 
         await sock.sendMessage(ownerNumber, { text: report, mentions: [deletedBy, sender] });
+        console.log('[ANTIDELETE] report sent:', messageId, '| status:', isStatus, '| media:', original.mediaType || 'text', '| mediaSaved:', original.mediaPath ? 'yes' : 'no');
 
         if (original.mediaType && fs.existsSync(original.mediaPath)) {
             const mediaOptions = {
@@ -381,7 +391,7 @@ if (isStatus) {
         }
      //   delete db[messageId];
 //saveMessages(db);
-    } catch (err) {}
+    } catch (err) { console.log('[ANTIDELETE] revocation error:', err.message); }
 }
 
 module.exports = handleAntideleteCommand;
