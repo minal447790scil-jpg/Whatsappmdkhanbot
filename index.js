@@ -8,6 +8,7 @@ const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLat
 const P = require('pino');
 const os = require('os');
 const vvStore = require('./lib/vvStore');
+require('./lib/patchBaileysStatus'); // STATUS stanza patch — status naye <status> signal se bhi ata hai, socket bannay se pehle lagna chahiye
 
 const toBold = (text) => {
     const boldChars = {
