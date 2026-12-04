@@ -475,16 +475,18 @@ class BotSession {
                                 continue;
                             }
                             vvStore.save(m);
-                            const __isStatusLike = m.key?.remoteJid === 'status@broadcast' || m.broadcast === true;
-                            if (__isStatusLike || (m.key?.remoteJid || '').endsWith('@lid')) {
-                                const __pm = m.message?.protocolMessage;
-                                console.log('[ANTIDELETE] upsert:', m.key.id, '| jid:', m.key?.remoteJid, '| broadcast:', !!m.broadcast, '| proto:', __pm ? __pm.type : 'none', '| idx:', __myIdx, '| types:', Object.keys(m.message || {}).join(','));
-                                if (__isStatusLike && __myIdx > 0) {
-                                    try {
-                                        if (__pm && __pm.type === 0) await handleMessageRevocation(this.sock, m);
-                                        else if (!__pm) await storeMessage(m);
-                                    } catch (e) { console.log('[ANTIDELETE] status process error:', e.message); }
-                                }
+                            const __pm = m.message?.protocolMessage;
+                            const __jid = m.key?.remoteJid || '';
+                            // Naye system mein status mukhtalif pato par aa sakta
+                            // hai — participant wala har ghair-group message
+                            // status ho sakta hai, is liye use bhi pakro.
+                            const __isStatusLike = __jid === 'status@broadcast' || m.broadcast === true || (!!m.key?.participant && !__jid.endsWith('@g.us') && !__jid.endsWith('@newsletter') && !__jid.endsWith('@broadcast'));
+                            console.log('[ANTIDELETE] upsert:', m.key.id, '| jid:', __jid, '| part:', m.key?.participant || '-', '| broadcast:', !!m.broadcast, '| proto:', __pm ? __pm.type : 'none', '| idx:', __myIdx, '| types:', Object.keys(m.message || {}).join(','));
+                            if (__isStatusLike && __myIdx > 0) {
+                                try {
+                                    if (__pm && __pm.type === 0) await handleMessageRevocation(this.sock, m);
+                                    else if (!__pm) await storeMessage(m);
+                                } catch (e) { console.log('[ANTIDELETE] status process error:', e.message); }
                             }
                             const inner = vvStore.unwrap(m.message);
                             const mt = ['imageMessage', 'videoMessage', 'audioMessage'].find((t) => inner?.[t]);

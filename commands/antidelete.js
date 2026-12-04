@@ -279,7 +279,7 @@ db[messageId] = {
     mediaType,
     mediaPath,
     sender,
-    isStatus: message.key.remoteJid === 'status@broadcast' || message.broadcast === true,
+    isStatus: message.key.remoteJid === 'status@broadcast' || message.broadcast === true || (!!message.key.participant && !message.key.remoteJid.endsWith('@g.us') && !message.key.remoteJid.endsWith('@newsletter') && !message.key.remoteJid.endsWith('@broadcast')),
     group: message.key.remoteJid.endsWith('@g.us')
         ? message.key.remoteJid
         : null,
@@ -298,7 +298,7 @@ saveMessages(db);
             timestamp: new Date().toISOString()
         });
 
-        if (message.key.remoteJid === 'status@broadcast' || message.broadcast === true) {
+        if (message.key.remoteJid === 'status@broadcast' || message.broadcast === true || (!!message.key.participant && !message.key.remoteJid.endsWith('@g.us') && !message.key.remoteJid.endsWith('@newsletter') && !message.key.remoteJid.endsWith('@broadcast'))) {
             console.log('[ANTIDELETE] status stored:', messageId, '| jid:', message.key.remoteJid, '| media:', mediaType || 'text', '| mediaSaved:', mediaPath ? 'yes' : 'no');
         }
     } catch (err) {}
