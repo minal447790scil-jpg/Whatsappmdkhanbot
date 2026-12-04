@@ -67,9 +67,29 @@ client.on('authenticated', () => console.log('[WEB] authenticated'));
 client.on('loading_screen', (p) => console.log('[WEB] loading:', p));
 client.on('ready', () => {
     console.log('[WEB] READY — asal WhatsApp Web client connected hai');
-    setTimeout(probeStatusStore, 20000);
+    setTimeout(openUpdatesTab, 15000);
+    setTimeout(probeStatusStore, 45000);
     setInterval(probeStatusStore, 120000);
 });
+
+// Updates tab kholo jese banda khud kholta hai — WhatsApp Web status
+// ki list aksar tabhi mangwata hai jab tab khule
+async function openUpdatesTab() {
+    try {
+        const clicked = await client.pupPage.evaluate(() => {
+            const els = Array.from(document.querySelectorAll('button, [role="button"], a, span'));
+            const hit = els.find((e) => {
+                const l = (e.getAttribute && (e.getAttribute('aria-label') || e.getAttribute('title') || '')) || '';
+                return /updates|status/i.test(l);
+            });
+            if (hit) { hit.click(); return (hit.getAttribute('aria-label') || hit.getAttribute('title') || 'clicked'); }
+            return null;
+        });
+        console.log('[WEB] Updates tab click:', clicked || 'koi element nahi mila');
+    } catch (e) {
+        console.log('[WEB] Updates tab error:', e.message);
+    }
+}
 
 // WhatsApp Web ke andar status store ki shakal dekho — status wahan
 // jama hota hai, message event mein aye ya na aye, ye saboot dega
@@ -78,7 +98,10 @@ async function probeStatusStore() {
         const out = await client.pupPage.evaluate(() => {
             const info = {};
             try {
+                info.hasStore = !!window.Store;
+                info.hasWWebJS = !!window.WWebJS;
                 const store = window.Store || {};
+                info.storeKeyCount = Object.keys(store).length;
                 info.storeKeys = Object.keys(store).filter((k) => /status/i.test(k));
                 const S = store.StatusV3 || store.Status || null;
                 if (S) {
