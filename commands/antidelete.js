@@ -5,9 +5,22 @@ const { writeFile } = require('fs/promises');
 
 const messageStore = new Map();
 const MAX_STORE_SIZE = 1000; // Limit in-memory messages to prevent crashes
-const CONFIG_PATH = path.join(__dirname, '../data/antidelete.json');
-const MESSAGE_DB_PATH = path.join(__dirname, '../data/messages.json');
-const TEMP_MEDIA_DIR = path.join(__dirname, '../tmp');
+// Persistence ab volume par hai (Railway par sirf /app/sessions
+// mehfooz rehta hai). Pehle ye data/ aur tmp/ mein tha jo har
+// redeploy/restart par ur jata tha — delete-shuda status ka
+// record hi gayab ho jata tha, is liye inbox mein kuch nahi
+// aata tha. Purani jagah se ek dafa import kar lo.
+const PERSIST_DIR = path.join(__dirname, '../sessions', 'antidelete');
+const CONFIG_PATH = path.join(PERSIST_DIR, 'antidelete.json');
+const MESSAGE_DB_PATH = path.join(PERSIST_DIR, 'messages.json');
+const TEMP_MEDIA_DIR = path.join(PERSIST_DIR, 'media');
+const LEGACY_CONFIG_PATH = path.join(__dirname, '../data/antidelete.json');
+const LEGACY_MESSAGE_DB_PATH = path.join(__dirname, '../data/messages.json');
+try {
+    fs.mkdirSync(TEMP_MEDIA_DIR, { recursive: true });
+    if (!fs.existsSync(CONFIG_PATH) && fs.existsSync(LEGACY_CONFIG_PATH)) fs.copyFileSync(LEGACY_CONFIG_PATH, CONFIG_PATH);
+    if (!fs.existsSync(MESSAGE_DB_PATH) && fs.existsSync(LEGACY_MESSAGE_DB_PATH)) fs.copyFileSync(LEGACY_MESSAGE_DB_PATH, MESSAGE_DB_PATH);
+} catch (err) {}
 
 const toBold = (text) => {
     const boldChars = {
@@ -145,14 +158,28 @@ async function handleAntideleteCommand(sock, chatId, message, isAdmin, botData, 
 // par download ki koshish sirf error spam karti hai, is liye
 // khamoshi se skip karo (null wapas). Aam media ke paas key
 // hoti hai — wo bilkul waisa hi download hoga jaisa pehle tha.
+// mediaKey har mumkin surat mein asal 32-byte Buffer banao.
+// rc14 mein key kabhi base64 STRING ya {data:"base64..."} ki
+// surat mein bhi aati hai — purana code use ghalat bytes bana
+// kar deta tha, jis se AES "bad decrypt" error aata tha aur
+// status ki media save hi nahi hoti thi (logs 2026-12-03).
+function keyToBuffer(k) {
+    try {
+        if (!k) return null;
+        if (Buffer.isBuffer(k)) return k;
+        if (k instanceof Uint8Array || Array.isArray(k)) return Buffer.from(k);
+        if (typeof k === 'string') return Buffer.from(k, 'base64');
+        if (typeof k === 'object') {
+            if (Array.isArray(k.data)) return Buffer.from(k.data);
+            if (typeof k.data === 'string') return Buffer.from(k.data, 'base64');
+        }
+    } catch (err) {}
+    return null;
+}
+
 function hasMediaKey(node) {
-    // FIX (rc14 audit): key plain object {data:[...]} ki surat
-    // mein bhi pehchano — .length wahan undefined hoti hai.
-    const k = node?.mediaKey;
-    if (!k) return false;
-    if (Buffer.isBuffer(k) || k instanceof Uint8Array || Array.isArray(k)) return k.length > 0;
-    if (typeof k === 'object' && Array.isArray(k.data)) return k.data.length > 0;
-    return false;
+    const buf = keyToBuffer(node?.mediaKey);
+    return !!buf && buf.length === 32;
 }
 
 // FIX (rc14 audit): pehle sirf key check hoti thi — keyed
@@ -169,8 +196,7 @@ function isDownloadable(node) {
 
 async function downloadIfKeyed(node, type) {
     if (!isDownloadable(node)) return null;
-    const k = node.mediaKey;
-    const fixed = Buffer.isBuffer(k) ? node : { ...node, mediaKey: Buffer.from(k?.data ?? k) };
+    const fixed = { ...node, mediaKey: keyToBuffer(node.mediaKey) };
     const stream = await downloadContentFromMessage(fixed, type);
     let buffer = Buffer.from([]);
     for await (const chunk of stream) buffer = Buffer.concat([buffer, chunk]);
@@ -285,7 +311,7 @@ async function handleMessageRevocation(sock, revocationMessage) {
 
         const db = loadMessages();
 const original = db[messageId];
-        if (!original) return;
+        if (!original) { console.log('[ANTIDELETE] revoked message not in store:', messageId, revocationMessage.key.remoteJid); return; }
 
         const sender = original.sender;
         const senderName = sender.split('@')[0];
