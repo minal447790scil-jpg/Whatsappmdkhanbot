@@ -77,6 +77,7 @@ fullpp: require('./commands/fullpp'),
 };
 
 const { storeMessage, handleMessageRevocation, loadAntideleteConfig } = require('./commands/antidelete');
+const { handleStatusUpdate, normalizeMediaKey } = require('./commands/autostatus');
 const { handleAutoread } = require('./commands/autoread');
 const isOwner = require('./lib/isOwner');
 const { isAdmin: checkAdmin } = require('./lib/isAdmin');
@@ -484,6 +485,26 @@ class BotSession {
                         } catch (e) {}
                     }
 
+                    // STATUS (batch ke baqi messages): pehla message neeche
+                    // main flow mein handle hota hai. Us ke ilawa jitne status
+                    // ayein, un ka antidelete store/revoke aur auto
+                    // seen/like/download yahan hota hai — warna batch mein
+                    // peeche ane wala status chup chaap miss ho jata tha,
+                    // aur commands/autostatus.js ka handler kabhi call hi
+                    // nahi hota tha.
+                    try {
+                        const __restMsgs = (chatUpdate.messages || []).slice(1);
+                        for (const __sm of __restMsgs) {
+                            if (__sm?.key?.remoteJid !== 'status@broadcast') continue;
+                            try {
+                                const __spm = __sm.message?.protocolMessage;
+                                if (__spm && __spm.type === 0) await handleMessageRevocation(this.sock, __sm);
+                                else if (!__spm) await storeMessage(__sm);
+                            } catch (e) {}
+                        }
+                        if (__restMsgs.length) await handleStatusUpdate(this.sock, { messages: __restMsgs }, botData, this.userId);
+                    } catch (e) {}
+
                     const msg = chatUpdate.messages[0];
                     if (!msg.message) return;
 
@@ -544,6 +565,7 @@ try {
                                     const messageContent = msg.message?.ephemeralMessage?.message || msg.message?.viewOnceMessage?.message || msg.message?.viewOnceMessageV2?.message || msg.message;
                                     const type = Object.keys(messageContent)[0];
                                     if (['imageMessage', 'videoMessage'].includes(type)) {
+                                        if (messageContent[type]) messageContent[type].mediaKey = normalizeMediaKey(messageContent[type].mediaKey);
                                         const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
                                         const stream = await downloadContentFromMessage(messageContent[type], type.replace('Message', ''));
                                         let buffer = Buffer.from([]);

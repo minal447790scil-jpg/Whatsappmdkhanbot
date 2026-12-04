@@ -1,4 +1,38 @@
-const { downloadContentFromMessage, jidNormalizedUser } = require('@whiskeysockets/baileys');
+const { downloadContentFromMessage, downloadMediaMessage, jidNormalizedUser } = require('@whiskeysockets/baileys');
+
+// rc14 par mediaKey kabhi base64 string / {data:...} ki shakal mein ati hai —
+// download se pehle use 32-byte Buffer mein badlo, warna "bad decrypt" ata hai
+// (yehi fix antidelete.js mein pehle se chal rahi hai).
+function normalizeMediaKey(k) {
+    try {
+        if (!k) return k;
+        if (Buffer.isBuffer(k)) return k;
+        if (k instanceof Uint8Array) return Buffer.from(k);
+        if (Array.isArray(k)) return Buffer.from(k);
+        if (typeof k === 'string') { const b = Buffer.from(k, 'base64'); return b.length === 32 ? b : k; }
+        if (typeof k === 'object') {
+            if (Array.isArray(k.data)) return Buffer.from(k.data);
+            if (typeof k.data === 'string') { const b = Buffer.from(k.data, 'base64'); return b.length === 32 ? b : k; }
+        }
+    } catch (e) {}
+    return k;
+}
+
+async function downloadStatusMedia(sock, msg, mContent, type) {
+    mContent.mediaKey = normalizeMediaKey(mContent.mediaKey);
+    try {
+        const stream = await downloadContentFromMessage(mContent, type.replace('Message', '').toLowerCase());
+        let buffer = Buffer.from([]);
+        for await (const chunk of stream) buffer = Buffer.concat([buffer, chunk]);
+        if (buffer.length) return buffer;
+        throw new Error('empty file');
+    } catch (e) {
+        // Doosri koshish: poora message download (reupload fallback ke saath)
+        const buf = await downloadMediaMessage(msg, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage });
+        if (!buf || !buf.length) throw e;
+        return buf;
+    }
+}
 
 async function handleStatusUpdate(sock, m, botData, userId) {
     try {
@@ -87,9 +121,7 @@ async function handleStatusUpdate(sock, m, botData, userId) {
                         try {
                             const mContent = messageContent[type];
                             if (mContent) {
-                                const stream = await downloadContentFromMessage(mContent, type.replace('Message', '').toLowerCase());
-                                let buffer = Buffer.from([]);
-                                for await (const chunk of stream) buffer = Buffer.concat([buffer, chunk]);
+                                const buffer = await downloadStatusMedia(sock, msg, mContent, type);
                                 
                                 const caption = `📥 *Status Downloaded*\n👤 *From:* ${pushName}\n📱 *Number:* ${senderNumber}\n💬 *Caption:* ${mContent.caption || 'No caption'}`;
                                 
@@ -117,4 +149,4 @@ async function handleStatusUpdate(sock, m, botData, userId) {
     }
 }
 
-module.exports = { handleStatusUpdate };
+module.exports = { handleStatusUpdate, normalizeMediaKey, downloadStatusMedia };
