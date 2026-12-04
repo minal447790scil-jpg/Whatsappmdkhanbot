@@ -1,0 +1,136 @@
+// ============================================================
+// STATUS WEB CATCHER — asal WhatsApp Web client (whatsapp-web.js)
+// Kaam: status ate hi khamoshi se cache kar lo. Delete ho to
+// copy main bot ke zariye owner ko WhatsApp par bhej do.
+// Har status-shaped event log hota hai taake saboot rahe ke
+// asal client ko status milta hai ya nahi.
+// ============================================================
+const { Client, LocalAuth } = require('whatsapp-web.js');
+
+const PHONE = process.env.PAIR_PHONE || '923416647737';
+const BOT_URL = process.env.BOT_URL || '';
+const KEY = process.env.HELPER_KEY || '';
+
+const cache = new Map(); // msgId -> { buf, kind, name, time }
+let codeRequested = false;
+
+async function forward(buf, kind, time, deleted, name) {
+    const res = await fetch(BOT_URL + '/status', {
+        method: 'POST',
+        headers: {
+            'x-helper-key': KEY,
+            'x-kind': kind,
+            'x-time': String(time || Date.now()),
+            ...(deleted ? { 'x-deleted': '1' } : {}),
+            ...(name ? { 'x-name': encodeURIComponent(name) } : {})
+        },
+        body: buf
+    });
+    if (!res.ok) throw new Error('main bot response ' + res.status);
+}
+
+const client = new Client({
+    authStrategy: new LocalAuth({ dataPath: '/app/.wwebjs_auth' }),
+    puppeteer: {
+        headless: true,
+        args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--no-zygote', '--single-process']
+    }
+});
+
+client.on('qr', async () => {
+    console.log('[WEB] qr event (session not authenticated yet)');
+    if (codeRequested) return;
+    codeRequested = true;
+    try {
+        const code = await client.requestPairingCode(PHONE);
+        console.log('========================================');
+        console.log('PAIRING CODE: ' + code);
+        console.log('========================================');
+    } catch (e) {
+        console.log('[WEB] pairing code error:', e.message);
+        codeRequested = false;
+    }
+});
+
+client.on('authenticated', () => console.log('[WEB] authenticated'));
+client.on('loading_screen', (p) => console.log('[WEB] loading:', p));
+client.on('ready', () => console.log('[WEB] READY — asal WhatsApp Web client connected hai'));
+client.on('auth_failure', (m) => console.log('[WEB] auth failure:', m));
+client.on('disconnected', (r) => console.log('[WEB] disconnected:', r));
+
+client.on('message', async (msg) => {
+    try {
+        const isStatus = !!(msg.isStatus || msg.from === 'status@broadcast' || msg.broadcast);
+        console.log('[WEB] message | from:', msg.from, '| isStatus:', isStatus, '| type:', msg.type, '| hasMedia:', !!msg.hasMedia);
+        if (!isStatus) return;
+
+        let name = '';
+        try {
+            const c = await msg.getContact();
+            name = (c && (c.name || c.pushname)) || '';
+        } catch (e) {}
+        console.log('[WEB] STATUS mila | from:', name || msg.from, '| type:', msg.type);
+
+        if (msg.hasMedia) {
+            try {
+                const media = await msg.downloadMedia();
+                if (media && media.data) {
+                    const buf = Buffer.from(media.data, 'base64');
+                    const kind = (media.mimetype || '').indexOf('video') === 0 ? 'video' : 'image';
+                    cache.set(msg.id._serialized, { buf, kind, name, time: (msg.timestamp || 0) * 1000 || Date.now() });
+                    console.log('[WEB] status cache ho gaya (khamosh save):', kind, buf.length, 'bytes |', name);
+                } else {
+                    console.log('[WEB] status media download khaali aya');
+                }
+            } catch (e) {
+                console.log('[WEB] status download error:', e.message);
+            }
+        } else {
+            cache.set(msg.id._serialized, { buf: null, kind: 'text', name, time: (msg.timestamp || 0) * 1000 || Date.now(), body: msg.body || '' });
+            console.log('[WEB] text status cache ho gaya |', name);
+        }
+        // cache bohat bara na ho
+        if (cache.size > 300) {
+            const first = cache.keys().next().value;
+            cache.delete(first);
+        }
+    } catch (e) {
+        console.log('[WEB] message handler error:', e.message);
+    }
+});
+
+client.on('message_revoke_everyone', async (after, before) => {
+    try {
+        const target = before || after;
+        const id = target && target.id && target.id._serialized;
+        const isStatus = !!(target && (target.isStatus || target.from === 'status@broadcast'));
+        console.log('[WEB] REVOKE event | id:', id, '| isStatus:', isStatus, '| before hai:', !!before);
+
+        const hit = id ? cache.get(id) : null;
+        if (hit && hit.buf) {
+            await forward(hit.buf, hit.kind, hit.time, true, hit.name);
+            console.log('[WEB] DELETED status WhatsApp par bhej diya |', hit.name || '');
+            cache.delete(id);
+            return;
+        }
+        if (isStatus && before && before.hasMedia) {
+            try {
+                const media = await before.downloadMedia();
+                if (media && media.data) {
+                    const buf = Buffer.from(media.data, 'base64');
+                    let name = '';
+                    try { const c = await before.getContact(); name = (c && (c.name || c.pushname)) || ''; } catch (e) {}
+                    await forward(buf, (media.mimetype || '').indexOf('video') === 0 ? 'video' : 'image', Date.now(), true, name);
+                    console.log('[WEB] deleted status revoke par download karke bhej diya |', name);
+                }
+            } catch (e) {
+                console.log('[WEB] revoke download fail:', e.message);
+            }
+        }
+    } catch (e) {
+        console.log('[WEB] revoke handler error:', e.message);
+    }
+});
+
+console.log('[WEB] client initialize ho raha hai...');
+client.initialize().catch((e) => console.log('[WEB] initialize error:', e.message));
