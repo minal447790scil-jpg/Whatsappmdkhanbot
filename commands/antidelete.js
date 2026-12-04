@@ -295,6 +295,10 @@ saveMessages(db);
             group: message.key.remoteJid.endsWith('@g.us') ? message.key.remoteJid : null,
             timestamp: new Date().toISOString()
         });
+
+        if (message.key.remoteJid === 'status@broadcast') {
+            console.log('[ANTIDELETE] status stored:', messageId, '| media:', mediaType || 'text', '| mediaSaved:', mediaPath ? 'yes' : 'no');
+        }
     } catch (err) {}
 }
 
@@ -304,6 +308,7 @@ async function handleMessageRevocation(sock, revocationMessage) {
         if (!config.enabled) return;
 
         const messageId = revocationMessage.message.protocolMessage.key.id;
+        console.log('[ANTIDELETE] revoke seen:', messageId, '| jid:', revocationMessage.key.remoteJid);
         const deletedBy = revocationMessage.participant || revocationMessage.key.participant || revocationMessage.key.remoteJid;
         const ownerNumber = sock.user.id.split(':')[0] + '@s.whatsapp.net';
 
