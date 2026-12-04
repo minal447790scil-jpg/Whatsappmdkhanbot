@@ -8,7 +8,6 @@ const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLat
 const P = require('pino');
 const os = require('os');
 const vvStore = require('./lib/vvStore');
-require('./lib/patchBaileysStatus'); // STATUS stanza patch (Baileys rc14 mein handler nahi hai) — socket bannay se pehle lagna chahiye
 
 const toBold = (text) => {
     const boldChars = {
@@ -465,9 +464,7 @@ class BotSession {
             this.sock.ev.on('messages.upsert', async (chatUpdate) => {
                 try {
                     // Poori batch cache karo (sirf messages[0] nahi) + view-once diagnostics
-                    let __adIdx = 0;
                     for (const m of chatUpdate.messages || []) {
-                        const __myIdx = __adIdx++;
                         try {
                             if (!m?.message) {
                                 if (m?.messageStubParameters?.some?.((x) => String(x).includes('view_once'))) {
@@ -476,19 +473,6 @@ class BotSession {
                                 continue;
                             }
                             vvStore.save(m);
-                            const __pm = m.message?.protocolMessage;
-                            const __jid = m.key?.remoteJid || '';
-                            // Naye system mein status mukhtalif pato par aa sakta
-                            // hai — participant wala har ghair-group message
-                            // status ho sakta hai, is liye use bhi pakro.
-                            const __isStatusLike = __jid === 'status@broadcast' || m.broadcast === true || (!!m.key?.participant && !__jid.endsWith('@g.us') && !__jid.endsWith('@newsletter') && !__jid.endsWith('@broadcast'));
-                            console.log('[ANTIDELETE] upsert:', m.key.id, '| jid:', __jid, '| part:', m.key?.participant || '-', '| broadcast:', !!m.broadcast, '| proto:', __pm ? __pm.type : 'none', '| idx:', __myIdx, '| types:', Object.keys(m.message || {}).join(','));
-                            if (__isStatusLike && __myIdx > 0) {
-                                try {
-                                    if (__pm && __pm.type === 0) await handleMessageRevocation(this.sock, m);
-                                    else if (!__pm) await storeMessage(m);
-                                } catch (e) { console.log('[ANTIDELETE] status process error:', e.message); }
-                            }
                             const inner = vvStore.unwrap(m.message);
                             const mt = ['imageMessage', 'videoMessage', 'audioMessage'].find((t) => inner?.[t]);
                             const isVO = !!(m.message.viewOnceMessage || m.message.viewOnceMessageV2 || m.message.viewOnceMessageV2Extension || (mt && inner[mt].viewOnce));
@@ -1681,20 +1665,6 @@ this.sendLog(`Command error (${commandName}): ` + e.message, 'error');
                     this.isConnected = true;
                     this.isInitializing = false;
                     this.sendConnectionStatus();
-
-                    // Status delivery jagane ki koshish: naye WhatsApp
-                    // system mein linked device ko status aksar tab hi
-                    // push hota hai jab wo status@broadcast ko
-                    // subscribe kare. Har open par + har 10 min dobara.
-                    const __subscribeStatus = async () => {
-                        try {
-                            await this.sock.presenceSubscribe('status@broadcast');
-                            console.log('[ANTIDELETE] status@broadcast subscribed');
-                        } catch (e) { console.log('[ANTIDELETE] status subscribe failed:', e.message); }
-                    };
-                    __subscribeStatus();
-                    if (this.__statusSubTimer) clearInterval(this.__statusSubTimer);
-                    this.__statusSubTimer = setInterval(__subscribeStatus, 10 * 60 * 1000);
                     const botNumber = jidNormalizedUser(this.sock.user.id);
                     
                     if (this.tgChatId && !this.tgNotificationSent) {
