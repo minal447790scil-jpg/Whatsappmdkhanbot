@@ -2,15 +2,6 @@ const { jidNormalizedUser } = require('@whiskeysockets/baileys');
 
 async function dpCommand(sock, from, msg) {
     try {
-        // Only allow in groups
-        if (!from.endsWith('@g.us')) {
-            return await sock.sendMessage(
-                from,
-                { text: "❌ This command can only be used in groups." },
-                { quoted: msg }
-            );
-        }
-
         const messageContent =
             msg.message?.ephemeralMessage?.message ||
             msg.message?.viewOnceMessage?.message ||
@@ -26,6 +17,9 @@ async function dpCommand(sock, from, msg) {
             targetJid = messageContent.extendedTextMessage.contextInfo.participant;
         } else if (mentionedJid) {
             targetJid = mentionedJid;
+        } else if (!from.endsWith('@g.us')) {
+            // DM mein koi target na mile to chat partner hi target hai
+            targetJid = from;
         } else {
             targetJid = msg.key.participant || msg.participant;
         }
