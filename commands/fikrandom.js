@@ -260,11 +260,13 @@ async function getRedGifsSearchVideos() {
         const search = searchTerms[Math.floor(Math.random() * searchTerms.length)];
 
         const token = await getRedGifsToken();
-        // VIP: order=best — har category ki sab se top (sab se zyada
-        // pasandeeda) videos, sirf pehle 2 pages
-        const page = Math.floor(Math.random() * 2) + 1;
+        // VIP: sirf pehle 3 pages (sab se garam content wahi hota hai).
+        // NOTE: order=best lagane par RedGifs API 400 deti hai — is liye
+        // order param nahi lagana; "best" ka kaam neeche wala views+likes
+        // TOP-30 pool karta hai
+        const page = Math.floor(Math.random() * 3) + 1;
         const response = await axios.get(
-            `https://api.redgifs.com/v2/gifs/search?search_text=${encodeURIComponent(search)}&order=best&count=100&page=${page}`,
+            `https://api.redgifs.com/v2/gifs/search?search_text=${encodeURIComponent(search)}&count=100&page=${page}`,
             {
                 timeout: 15000,
                 headers: {
