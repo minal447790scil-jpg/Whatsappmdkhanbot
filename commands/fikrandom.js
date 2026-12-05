@@ -164,11 +164,20 @@ async function getRedGifsVideos() {
 
         const videos = gifs
             .map(g => {
+                // Pehle hi filter kar do: sirf portrait aur 5-120 sec wali
+                // videos — landscape download karke waqt zaya na ho (speed)
+                if (g.width && g.height && g.height <= g.width) return null;
+                if (g.duration && (g.duration < 5 || g.duration > 120)) return null;
+
                 let videoUrl = null;
                 let format = 'mp4';
 
-                // Only use actual MP4 sources. Never send WebM as MP4.
-                if (g.urls?.mp4) {
+                // Speed ke liye pehle SD mp4 (halki file, tez download),
+                // phir mp4, phir HD. WebM kabhi MP4 keh kar nahi bhejni.
+                if (g.urls?.sd && /\.mp4(?:$|\?)/i.test(g.urls.sd)) {
+                    videoUrl = g.urls.sd;
+                    format = 'mp4';
+                } else if (g.urls?.mp4) {
                     videoUrl = g.urls.mp4;
                     format = 'mp4';
                 } else if (g.urls?.hd && /\.mp4(?:$|\?)/i.test(g.urls.hd)) {
@@ -265,11 +274,20 @@ async function getRedGifsSearchVideos() {
 
         const videos = gifs
             .map(g => {
+                // Pehle hi filter kar do: sirf portrait aur 5-120 sec wali
+                // videos — landscape download karke waqt zaya na ho (speed)
+                if (g.width && g.height && g.height <= g.width) return null;
+                if (g.duration && (g.duration < 5 || g.duration > 120)) return null;
+
                 let videoUrl = null;
                 let format = 'mp4';
 
-                // Only use actual MP4 sources. Never send WebM as MP4.
-                if (g.urls?.mp4) {
+                // Speed ke liye pehle SD mp4 (halki file, tez download),
+                // phir mp4, phir HD. WebM kabhi MP4 keh kar nahi bhejni.
+                if (g.urls?.sd && /\.mp4(?:$|\?)/i.test(g.urls.sd)) {
+                    videoUrl = g.urls.sd;
+                    format = 'mp4';
+                } else if (g.urls?.mp4) {
                     videoUrl = g.urls.mp4;
                     format = 'mp4';
                 } else if (g.urls?.hd && /\.mp4(?:$|\?)/i.test(g.urls.hd)) {
@@ -344,8 +362,12 @@ async function getAdultVideos() {
     }
 
     if (uniqueVideos.length) {
-        console.log(`✅ TOTAL: ${uniqueVideos.length} videos found`);
-        return uniqueVideos;
+        // Quality pool: zyada likes wali videos pehle — random phir bhi
+        // rahega, lekin pool sirf top wali (pasandeeda) videos ka hoga
+        uniqueVideos.sort((a, b) => (b.likes || 0) - (a.likes || 0));
+        const pool = uniqueVideos.slice(0, Math.max(30, Math.floor(uniqueVideos.length / 2)));
+        console.log(`✅ TOTAL: ${pool.length} videos found`);
+        return pool;
     }
 
     throw new Error('❌ No videos found');
@@ -696,18 +718,46 @@ async function sendRandomFikFap(sock, chatId) {
     try {
         console.log(`🎬 Fetching a fresh video for ${chatId}...`);
 
-        // Fresh source list; no downloadedCache is required.
-        let videos = await getAdultVideos();
-
-        if (!Array.isArray(videos) || videos.length === 0) {
-            throw new Error('No videos returned by source');
-        }
-
         if (!usedVideos.has(key)) {
             usedVideos.set(key, new Set());
         }
 
         const used = usedVideos.get(key);
+
+        // READY CACHE: jo video pehle se download ho kar tayyar pari hai
+        // wo FORAN bhej do — na API call, na download, na conversion.
+        // Yahi asal speed fix hai; cache background mein bharta rehta hai.
+        while (downloadedCache.length) {
+            const ready = downloadedCache.shift();
+            if (used.has(ready.videoId)) {
+                await fs.promises.unlink(ready.filePath).catch(() => {});
+                continue;
+            }
+            try {
+                const buffer = await fs.promises.readFile(ready.filePath);
+                if (!buffer.length) throw new Error('Cached video is empty');
+                await sock.sendMessage(String(chatId), {
+                    video: buffer,
+                    mimetype: 'video/mp4',
+                    fileName: 'video.mp4',
+                    caption: '> DOWNLOADED BY SALMAN'
+                });
+                used.add(ready.videoId);
+                console.log(`⚡ Ready cache se video bhej di: ${ready.videoId}`);
+                refillDownloadedCache().catch(() => {});
+                return true;
+            } catch (e) {
+                console.log(`⚠️ Cached video fail (${ready.videoId}): ${e.message}`);
+            } finally {
+                await fs.promises.unlink(ready.filePath).catch(() => {});
+            }
+        }
+
+        let videos = await getAdultVideos();
+
+        if (!Array.isArray(videos) || videos.length === 0) {
+            throw new Error('No videos returned by source');
+        }
         let available = videos.filter(v => {
             const id = getVideoId(v);
             return id && !used.has(id);
@@ -766,6 +816,8 @@ async function sendRandomFikFap(sock, chatId) {
 
                     used.add(videoId);
                     console.log(`✅ Video sent successfully: ${videoId}`);
+                    // Agli video ke liye ready cache background mein bhar do
+                    refillDownloadedCache().catch(() => {});
                     return true;
 
                 } finally {
@@ -897,6 +949,10 @@ async function randomCommand(sock, from, msg, args) {
         });
 
         startTimer(sock, from, type);
+
+        // Background mein ready cache bharna shuru kar do taake agli
+        // videos baghair intezaar ke ati rahen
+        refillDownloadedCache().catch(() => {});
 
     } catch (error) {
         console.log('❌ Command Error:', error.message);
