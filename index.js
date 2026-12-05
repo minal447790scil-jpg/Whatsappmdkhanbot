@@ -42,6 +42,8 @@ const commands = {
     video: require('./commands/video'),
    hm: require('./commands/vv'),
     dp: require('./commands/dp'),
+    antilink: require('./commands/antilink'),
+    welcome: require('./commands/welcome'),
     antidelete: require('./commands/antidelete'),
     anticall: require('./commands/anticall'),
     tagall: require('./commands/tagall'),
@@ -64,7 +66,7 @@ mf: require('./commands/mf'),
 translate: require('./commands/translate').handleTranslateCommand,
 apk: require('./commands/apk'),
 autoread: require('./commands/autoread').autoreadCommand,
-//character: require('./commands/character'),
+character: require('./commands/character'),
 emojimix: require('./commands/emojimix'),
 facebook: require('./commands/facebook'),
 hack: require('./commands/hack'),
@@ -1618,6 +1620,8 @@ case 'w':
                                    
                                 case 'hm': await commands.hm(this.sock, from, msg); break;
                                 case 'dp': await commands.dp(this.sock, from, msg); break;
+                                case 'gdrive': await commands.gdrive(this.sock, from, msg, q); break;
+                                case 'mf': await commands.mf(this.sock, from, msg, q); break;
                                 case 'welcome': await commands.welcome(this.sock, from, msg, (await getGroupAdmins()).isSenderAdmin, botData, saveBotData, args); break;
                             }
                             
