@@ -43,6 +43,7 @@ const commands = {
    hm: require('./commands/vv'),
     dp: require('./commands/dp'),
     antilink: require('./commands/antilink'),
+    info: require('./commands/info'),
     welcome: require('./commands/welcome'),
     antidelete: require('./commands/antidelete'),
     anticall: require('./commands/anticall'),
@@ -1249,6 +1250,7 @@ if (!isBotOwner) {
                                                            `┃ ⋄ ${toBold(".𝗴𝗱𝗿𝗶𝘃𝗲 (𝘂𝗿𝗹)")}\n` +
                                                            `┃ ⋄ ${toBold(".𝗺𝗳 (𝘂𝗿𝗹)")}\n` +
                                                            `┃ ⋄ ${toBold(".𝗱𝗽")}\n` +
+                                                           `┃ ⋄ ${toBold(".𝗶𝗻𝗳𝗼 (𝗻𝘂𝗺𝗯𝗲𝗿)")}\n` +
 
                                                            `╰━━━━━━━━━━━━━━━━━━┈⊷\n\n` +
                                                            `╭━━━〔 ${toBold("𝗔𝗗𝗠𝗜𝗡")} 〕━━━┈⊷\n` +
@@ -1621,6 +1623,7 @@ case 'w':
                                    
                                 case 'hm': await commands.hm(this.sock, from, msg); break;
                                 case 'dp': await commands.dp(this.sock, from, msg); break;
+                                case 'info': await commands.info(this.sock, from, msg, q); break;
                                 case 'gdrive': await commands.gdrive(this.sock, from, msg, q); break;
                                 case 'mf': await commands.mf(this.sock, from, msg, q); break;
                                 case 'welcome': await commands.welcome(this.sock, from, msg, (await getGroupAdmins()).isSenderAdmin, botData, saveBotData, args); break;
