@@ -84,6 +84,9 @@ async function requestEvent(statusId, poster, name) {
 
 const client = new Client({
     authStrategy: new LocalAuth({ dataPath: '/app/.wwebjs_auth' }),
+    // Linked Devices mein ye client "Safari (Mac OS)" ban kar dikhe —
+    // owner ki hidayat: dono devices Safari hi nazar ayen
+    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15',
     puppeteer: {
         headless: true,
         args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--no-zygote', '--single-process']
