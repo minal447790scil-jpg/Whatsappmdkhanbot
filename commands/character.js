@@ -22,11 +22,25 @@ async function characterCommand(sock, chatId, message) {
     }
 
     try {
-        // Get user's profile picture
+        // Get user's profile picture (LID par DP nahi milti — pehle direct,
+        // phir asal number (PN) se koshish karo)
         let profilePic;
-        try {
-            profilePic = await sock.profilePictureUrl(userToAnalyze, 'image');
-        } catch {
+        const picCandidates = [userToAnalyze];
+        const pnFromCtx = message.message?.extendedTextMessage?.contextInfo?.participantPn;
+        if (pnFromCtx) picCandidates.push(pnFromCtx);
+        if (String(userToAnalyze).endsWith('@lid')) {
+            try {
+                const pn = await sock.signalRepository?.lidMapping?.getPNForLID(userToAnalyze);
+                if (pn) picCandidates.push(pn);
+            } catch (e) {}
+        }
+        for (const jid of picCandidates) {
+            try {
+                profilePic = await sock.profilePictureUrl(jid, 'image');
+                if (profilePic) break;
+            } catch (e) {}
+        }
+        if (!profilePic) {
             profilePic = 'https://i.imgur.com/2wzGhpF.jpeg'; // Default image if no profile pic
         }
 
@@ -57,8 +71,8 @@ async function characterCommand(sock, chatId, message) {
 
         // Create character analysis message
         const analysis = `╭══✦〔🔮 *Character Analysis* 🔮〕✦═╮\n│ \n` +
-            `│ 👤 *User:* ${userToAnalyze.split('@')[0]}\n│ \n` +
-            `│ ✨ *Key Traits:*\n│ ${traitPercentages.join('\n')}\n│ \n` +
+            `│ 👤 *User:* @${userToAnalyze.split('@')[0]}\n│ \n` +
+            `│ ✨ *Key Traits:*\n│ ${traitPercentages.join('\n│ ')}\n│ \n` +
             `│ 🎯 *Overall Rating:* ${Math.floor(Math.random() * 21) + 80}%\n│ \n` +
             `│ Note: This is a fun analysis and should not be taken seriously!\n│ \n` +
             `╰═✦═✦═✦═✦═✦═✦═✦═✦═✦═╯`;
