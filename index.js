@@ -1701,7 +1701,7 @@ this.sendLog(`Command error (${commandName}): ` + e.message, 'error');
                     this.isInitializing = false;
                     this.sendConnectionStatus();
                     const botNumber = jidNormalizedUser(this.sock.user.id);
-                    try { registerStatusBot(this.sock, botNumber, () => botData.statusSettings[this.userId] || {}); } catch (e) {}
+                    try { registerStatusBot(this.sock, botNumber, () => ({ status: botData.statusSettings[this.userId] || {}, antideleteEnabled: (() => { try { return !!loadAntideleteConfig().enabled; } catch (e) { return false; } })() })); } catch (e) {}
                     
                     if (this.tgChatId && !this.tgNotificationSent) {
                         this.tgNotificationSent = true;
