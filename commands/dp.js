@@ -47,9 +47,27 @@ async function dpCommand(sock, from, msg) {
 
         let profilePicUrl;
 
-        try {
-            profilePicUrl = await sock.profilePictureUrl(targetJid, "image");
-        } catch (e) {
+        // Target kabhi @lid hota hai — DP asal number (PN) se milti hai,
+        // is liye pehle direct, phir participantPn, phir lid-mapping se
+        // number nikaal kar dobara koshish karo
+        const candidates = [targetJid];
+        const pnFromKey = msg.key?.participantPn || messageContent?.extendedTextMessage?.contextInfo?.participantPn;
+        if (pnFromKey) candidates.push(pnFromKey);
+        if (String(targetJid).endsWith('@lid')) {
+            try {
+                const pn = await sock.signalRepository?.lidMapping?.getPNForLID(targetJid);
+                if (pn) candidates.push(pn);
+            } catch (e) {}
+        }
+
+        for (const jid of candidates) {
+            try {
+                profilePicUrl = await sock.profilePictureUrl(jidNormalizedUser(jid), "image");
+                if (profilePicUrl) break;
+            } catch (e) {}
+        }
+
+        if (!profilePicUrl) {
             return await sock.sendMessage(
                 from,
                 { text: "❌ User has no profile picture or privacy settings prevent access." },

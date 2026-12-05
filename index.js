@@ -41,7 +41,7 @@ const commands = {
     song: require('./commands/song'),
     video: require('./commands/video'),
    hm: require('./commands/vv'),
- //   dp: require('./commands/dp'),
+    dp: require('./commands/dp'),
     antidelete: require('./commands/antidelete'),
     anticall: require('./commands/anticall'),
     tagall: require('./commands/tagall'),
@@ -1617,7 +1617,7 @@ case 'w':
 }
                                    
                                 case 'hm': await commands.hm(this.sock, from, msg); break;
-                              //  case 'dp': await commands.dp(this.sock, from, msg); break;
+                                case 'dp': await commands.dp(this.sock, from, msg); break;
                                 case 'welcome': await commands.welcome(this.sock, from, msg, (await getGroupAdmins()).isSenderAdmin, botData, saveBotData, args); break;
                             }
                             
