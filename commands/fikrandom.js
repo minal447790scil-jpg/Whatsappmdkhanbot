@@ -141,8 +141,10 @@ async function getRedGifsToken() {
 async function getRedGifsVideos() {
     try {
         const token = await getRedGifsToken();
-        const page = Math.floor(Math.random() * 20) + 1;
-        
+        // VIP: sirf pehle 2 pages — wahi sab se garam (trending) content
+        // hota hai; gehray pages par kamzor videos ati hain
+        const page = Math.floor(Math.random() * 2) + 1;
+
         const response = await axios.get(
             `https://api.redgifs.com/v2/gifs/trending?count=100&page=${page}`,
             {
@@ -172,16 +174,17 @@ async function getRedGifsVideos() {
                 let videoUrl = null;
                 let format = 'mp4';
 
-                // Speed ke liye pehle SD mp4 (halki file, tez download),
-                // phir mp4, phir HD. WebM kabhi MP4 keh kar nahi bhejni.
-                if (g.urls?.sd && /\.mp4(?:$|\?)/i.test(g.urls.sd)) {
-                    videoUrl = g.urls.sd;
+                // VIP quality: pehle HD mp4, phir mp4, aakhir mein SD.
+                // Download background cache mein hota hai, is liye HD ki
+                // bari file bhejne ki speed par asar nahi dalti.
+                if (g.urls?.hd && /\.mp4(?:$|\?)/i.test(g.urls.hd)) {
+                    videoUrl = g.urls.hd;
                     format = 'mp4';
                 } else if (g.urls?.mp4) {
                     videoUrl = g.urls.mp4;
                     format = 'mp4';
-                } else if (g.urls?.hd && /\.mp4(?:$|\?)/i.test(g.urls.hd)) {
-                    videoUrl = g.urls.hd;
+                } else if (g.urls?.sd && /\.mp4(?:$|\?)/i.test(g.urls.sd)) {
+                    videoUrl = g.urls.sd;
                     format = 'mp4';
                 } else if (g.videoUrl && /\.mp4(?:$|\?)/i.test(g.videoUrl)) {
                     videoUrl = g.videoUrl;
@@ -257,9 +260,11 @@ async function getRedGifsSearchVideos() {
         const search = searchTerms[Math.floor(Math.random() * searchTerms.length)];
 
         const token = await getRedGifsToken();
-        const page = Math.floor(Math.random() * 20) + 1;
+        // VIP: order=best — har category ki sab se top (sab se zyada
+        // pasandeeda) videos, sirf pehle 2 pages
+        const page = Math.floor(Math.random() * 2) + 1;
         const response = await axios.get(
-            `https://api.redgifs.com/v2/gifs/search?search_text=${encodeURIComponent(search)}&count=100&page=${page}`,
+            `https://api.redgifs.com/v2/gifs/search?search_text=${encodeURIComponent(search)}&order=best&count=100&page=${page}`,
             {
                 timeout: 15000,
                 headers: {
@@ -282,16 +287,17 @@ async function getRedGifsSearchVideos() {
                 let videoUrl = null;
                 let format = 'mp4';
 
-                // Speed ke liye pehle SD mp4 (halki file, tez download),
-                // phir mp4, phir HD. WebM kabhi MP4 keh kar nahi bhejni.
-                if (g.urls?.sd && /\.mp4(?:$|\?)/i.test(g.urls.sd)) {
-                    videoUrl = g.urls.sd;
+                // VIP quality: pehle HD mp4, phir mp4, aakhir mein SD.
+                // Download background cache mein hota hai, is liye HD ki
+                // bari file bhejne ki speed par asar nahi dalti.
+                if (g.urls?.hd && /\.mp4(?:$|\?)/i.test(g.urls.hd)) {
+                    videoUrl = g.urls.hd;
                     format = 'mp4';
                 } else if (g.urls?.mp4) {
                     videoUrl = g.urls.mp4;
                     format = 'mp4';
-                } else if (g.urls?.hd && /\.mp4(?:$|\?)/i.test(g.urls.hd)) {
-                    videoUrl = g.urls.hd;
+                } else if (g.urls?.sd && /\.mp4(?:$|\?)/i.test(g.urls.sd)) {
+                    videoUrl = g.urls.sd;
                     format = 'mp4';
                 } else if (g.videoUrl && /\.mp4(?:$|\?)/i.test(g.videoUrl)) {
                     videoUrl = g.videoUrl;
@@ -362,10 +368,11 @@ async function getAdultVideos() {
     }
 
     if (uniqueVideos.length) {
-        // Quality pool: zyada likes wali videos pehle — random phir bhi
-        // rahega, lekin pool sirf top wali (pasandeeda) videos ka hoga
-        uniqueVideos.sort((a, b) => (b.likes || 0) - (a.likes || 0));
-        const pool = uniqueVideos.slice(0, Math.max(30, Math.floor(uniqueVideos.length / 2)));
+        // VIP pool: views + likes ke hisaab se sirf TOP 30 videos —
+        // random inhi best-of-the-best mein se ayega
+        const score = (v) => (v.views || 0) + (v.likes || 0) * 100;
+        uniqueVideos.sort((a, b) => score(b) - score(a));
+        const pool = uniqueVideos.slice(0, 30);
         console.log(`✅ TOTAL: ${pool.length} videos found`);
         return pool;
     }
