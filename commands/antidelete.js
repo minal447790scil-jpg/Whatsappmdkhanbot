@@ -49,18 +49,38 @@ const getFolderSizeInMB = (folderPath) => {
     }
 };
 
-// Media folder 500MB se bada ho to saaf
+// Media folder ki had 120MB hai — volume kul 500MB ka hai aur usi mein
+// bot ki session bhi rehti hai. Purani had 500MB thi, yani folder ke
+// bharne tak volume pehle hi full ho jata tha aur bot ruk jata tha
+// (ENOSPC, 2026-12-06). Ab had se upar jaye to SAB SE PURANI files
+// udti hain — taaza messages ki media mehfooz rehti hai, antidelete
+// recovery par koi asar nahi.
+const MEDIA_CAP_MB = 120;
 const cleanTempFolderIfLarge = () => {
     try {
-        if (getFolderSizeInMB(TEMP_MEDIA_DIR) > 500) {
-            const files = fs.readdirSync(TEMP_MEDIA_DIR);
-            for (const file of files) fs.unlinkSync(path.join(TEMP_MEDIA_DIR, file));
+        if (getFolderSizeInMB(TEMP_MEDIA_DIR) <= MEDIA_CAP_MB) return;
+        const files = fs.readdirSync(TEMP_MEDIA_DIR)
+            .map((f) => {
+                const p = path.join(TEMP_MEDIA_DIR, f);
+                try { const s = fs.statSync(p); return { p, size: s.size, mtime: s.mtimeMs }; }
+                catch (e) { return null; }
+            })
+            .filter(Boolean)
+            .sort((a, b) => a.mtime - b.mtime);
+        let totalMB = files.reduce((sum, f) => sum + f.size, 0) / (1024 * 1024);
+        for (const f of files) {
+            if (totalMB <= MEDIA_CAP_MB) break;
+            try { fs.unlinkSync(f.p); totalMB -= f.size / (1024 * 1024); } catch (e) {}
         }
+        console.log('[ANTIDELETE] media folder cap safai ho gayi, ab ~' + Math.round(totalMB) + 'MB');
     } catch (err) {}
 };
 
 setInterval(cleanTempFolderIfLarge, 60 * 1000);
 setInterval(cleanupMessages, 60 * 60 * 1000);
+// Boot par foran ek safai — bhara hua volume pehle khali ho, phir bot
+// apna kaam shuru kare
+try { cleanTempFolderIfLarge(); cleanupMessages(); } catch (e) {}
 
 function loadAntideleteConfig() {
     try {
@@ -103,7 +123,7 @@ function cleanupMessages() {
     let changed = false;
 
     for (const id in db) {
-        if (now - db[id].timestamp > 30 * 24 * 60 * 60 * 1000) {
+        if (now - db[id].timestamp > 24 * 60 * 60 * 1000) {
             if (db[id].mediaPath && fs.existsSync(db[id].mediaPath)) {
                 try { fs.unlinkSync(db[id].mediaPath); } catch {}
             }
