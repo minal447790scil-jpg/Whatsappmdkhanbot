@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B0A12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="MYRA">
+<title>MYRA — Your AI Assistant</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%238B5CF6'/%3E%3Cstop offset='.5' stop-color='%23D946EF'/%3E%3Cstop offset='1' stop-color='%2322D3EE'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='100' height='100' rx='24' fill='url(%23g)'/%3E%3Ctext x='50' y='70' font-size='58' font-family='Arial' font-weight='bold' fill='white' text-anchor='middle'%3EM%3C/text%3E%3C/svg%3E">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  :root {
+    --violet:#8B5CF6; --magenta:#D946EF; --cyan:#22D3EE;
+    --bg:#0B0A12; --glass:rgba(255,255,255,.06); --stroke:rgba(255,255,255,.12);
+    --text:#F4F2FA; --dim:rgba(244,242,250,.62); --faint:rgba(244,242,250,.38);
+  }
+  html,body { height:100%; }
+  body {
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;
+    background:var(--bg); color:var(--text); overflow:hidden;
+    background-image:
+      radial-gradient(600px 400px at 15% -5%, rgba(139,92,246,.28), transparent 60%),
+      radial-gradient(550px 380px at 90% 0%, rgba(34,211,238,.16), transparent 60%),
+      radial-gradient(700px 500px at 50% 115%, rgba(217,70,239,.14), transparent 60%);
+  }
+  #app { display:flex; flex-direction:column; height:100dvh; max-width:860px; margin:0 auto; }
+  header {
+    display:flex; align-items:center; gap:11px;
+    padding:calc(10px + env(safe-area-inset-top)) 14px 10px;
+    border-bottom:1px solid rgba(255,255,255,.07);
+    background:rgba(11,10,18,.72); backdrop-filter:blur(14px); z-index:5;
+  }
+  .avatar {
+    width:42px; height:42px; border-radius:50%; flex:none;
+    background:linear-gradient(135deg,var(--violet),var(--magenta) 55%,var(--cyan));
+    display:flex; align-items:center; justify-content:center;
+    font-weight:800; font-size:19px; color:#fff;
+    box-shadow:0 4px 18px rgba(217,70,239,.35);
+  }
+  header .name { font-size:19px; font-weight:800; letter-spacing:.14em; }
+  header .sub { font-size:12px; color:var(--dim); display:flex; align-items:center; gap:6px; }
+  .dot { width:7px; height:7px; border-radius:50%; background:#34D399; display:inline-block; }
+  header .spacer { flex:1; }
+  .iconbtn {
+    width:38px; height:38px; border-radius:50%; border:1px solid var(--stroke);
+    background:var(--glass); color:var(--text); display:flex; align-items:center; justify-content:center;
+    cursor:pointer; flex:none;
+  }
+  .iconbtn svg { width:19px; height:19px; }
+  .iconbtn.on { background:linear-gradient(135deg,var(--violet),var(--magenta)); border-color:transparent; }
+  #msgs { flex:1; overflow-y:auto; padding:16px 12px 8px; scroll-behavior:smooth; }
+  .row { display:flex; margin:3px 0; }
+  .row.me { justify-content:flex-end; }
+  .row.bot { justify-content:flex-start; align-items:flex-end; gap:7px; }
+  .mini {
+    width:26px; height:26px; border-radius:50%; flex:none;
+    background:linear-gradient(135deg,var(--violet),var(--magenta) 55%,var(--cyan));
+    display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:800; color:#fff;
+  }
+  .bubble {
+    max-width:min(78%,560px); padding:10px 13px; border-radius:20px;
+    font-size:16px; line-height:1.45; white-space:pre-wrap; word-wrap:break-word;
+    animation:rise .25s ease both;
+  }
+  @keyframes rise { from { opacity:0; transform:translateY(8px);} to { opacity:1; transform:none;} }
+  .me .bubble {
+    background:linear-gradient(160deg,var(--violet),var(--magenta));
+    border-bottom-right-radius:6px; color:#fff; box-shadow:0 6px 20px rgba(139,92,246,.30);
+  }
+  .bot .bubble { background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.09); border-bottom-left-radius:6px; }
+  .btime { display:block; text-align:right; font-size:10px; color:rgba(255,255,255,.55); margin-top:4px; }
+  .bot .btime { color:var(--faint); }
+  .bubble img.ph { display:block; max-width:250px; max-height:320px; border-radius:14px; margin-bottom:6px; cursor:pointer; }
+  .album { display:grid; grid-template-columns:1fr 1fr; gap:4px; margin-bottom:6px; }
+  .album img { width:100%; height:132px; object-fit:cover; border-radius:11px; cursor:pointer; }
+  .docchip {
+    display:flex; align-items:center; gap:9px; background:rgba(0,0,0,.25);
+    border-radius:12px; padding:9px 11px; margin-bottom:6px; font-size:14px;
+  }
+  .docchip svg { width:24px; height:24px; flex:none; }
+  .docchip small { display:block; color:rgba(255,255,255,.65); font-size:11px; }
+  .actions { display:flex; gap:2px; margin:1px 0 7px 35px; }
+  .actions button {
+    width:29px; height:29px; border-radius:50%; border:none; background:transparent;
+    color:rgba(255,255,255,.55); display:flex; align-items:center; justify-content:center; cursor:pointer;
+  }
+  .actions button:active { background:rgba(255,255,255,.12); }
+  .actions svg { width:15px; height:15px; }
+  .typing { display:inline-flex; gap:4px; padding:4px 2px; }
+  .typing i { width:7px; height:7px; border-radius:50%; background:rgba(255,255,255,.75); animation:bnc 1.1s infinite; }
+  .typing i:nth-child(2){ animation-delay:.15s } .typing i:nth-child(3){ animation-delay:.3s }
+  @keyframes bnc { 0%,60%,100%{ transform:none; opacity:.5 } 30%{ transform:translateY(-4px); opacity:1 } }
+  .empty { text-align:center; color:var(--dim); margin-top:12vh; padding:0 30px; }
+  .empty .big {
+    font-size:30px; font-weight:800; letter-spacing:.1em;
+    background:linear-gradient(90deg,var(--violet),var(--magenta),var(--cyan));
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+  .empty p { margin-top:8px; font-size:14px; line-height:1.5; }
+  #preview { display:none; margin:8px 12px 0; background:var(--glass); border:1px solid var(--stroke); border-radius:16px; padding:9px; }
+  #preview .thumbs { display:flex; gap:6px; overflow-x:auto; padding-bottom:6px; }
+  .thumb { position:relative; flex:none; }
+  .thumb img { width:54px; height:54px; object-fit:cover; border-radius:12px; display:block; }
+  .thumb .x, .pdoc .x {
+    position:absolute; top:-5px; right:-5px; width:18px; height:18px; border-radius:50%;
+    background:rgba(0,0,0,.7); color:#fff; border:none; font-size:11px; cursor:pointer; line-height:1;
+  }
+  .pdoc { position:relative; display:flex; align-items:center; gap:8px; background:rgba(255,255,255,.05); border-radius:10px; padding:7px 26px 7px 9px; margin-top:5px; font-size:13px; }
+  .pdoc .x { top:50%; right:5px; transform:translateY(-50%); position:absolute; }
+  #preview .note { font-size:12px; color:var(--dim); }
+  #bar {
+    display:flex; align-items:flex-end; gap:8px; margin:10px 12px calc(10px + env(safe-area-inset-bottom));
+    background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.13);
+    border-radius:28px; padding:5px;
+  }
+  #plus {
+    width:42px; height:42px; border-radius:50%; border:1px solid var(--stroke); flex:none;
+    background:rgba(255,255,255,.08); color:#fff; font-size:24px; cursor:pointer; line-height:1;
+  }
+  #draft {
+    flex:1; background:transparent; border:none; outline:none; color:var(--text);
+    font-size:16px; resize:none; max-height:110px; padding:10px 2px; font-family:inherit;
+  }
+  #draft::placeholder { color:var(--faint); }
+  #mic {
+    width:42px; height:42px; border-radius:50%; border:none; flex:none; display:none;
+    background:transparent; color:var(--dim); align-items:center; justify-content:center; cursor:pointer;
+  }
+  #mic svg { width:20px; height:20px; }
+  #mic.rec { color:#F87171; }
+  #send {
+    width:44px; height:44px; border-radius:50%; border:none; flex:none; cursor:pointer;
+    background:linear-gradient(160deg,var(--violet),var(--magenta)); color:#fff;
+    display:flex; align-items:center; justify-content:center;
+    box-shadow:0 6px 18px rgba(217,70,239,.35);
+  }
+  #send svg { width:20px; height:20px; }
+  .sheetwrap {
+    position:fixed; inset:0; background:rgba(0,0,0,.55); display:none; z-index:40;
+    align-items:flex-end; justify-content:center;
+  }
+  .sheetwrap.open { display:flex; }
+  .sheet {
+    width:100%; max-width:860px; background:#1E1C26; border-radius:24px 24px 0 0;
+    padding:14px 10px calc(16px + env(safe-area-inset-bottom)); animation:up .22s ease both;
+  }
+  @keyframes up { from { transform:translateY(30px); opacity:.4 } to { transform:none; opacity:1 } }
+  .srow { display:flex; align-items:center; gap:14px; padding:12px 12px; border-radius:14px; cursor:pointer; font-size:16px; }
+  .srow:active { background:rgba(255,255,255,.07); }
+  .srow .ic {
+    width:42px; height:42px; border-radius:50%; background:rgba(255,255,255,.08);
+    display:flex; align-items:center; justify-content:center; flex:none;
+  }
+  .srow svg { width:21px; height:21px; }
+  .modal {
+    position:fixed; inset:0; background:rgba(5,4,10,.82); display:none; z-index:50;
+    align-items:center; justify-content:center; padding:18px;
+  }
+  .modal.open { display:flex; }
+  .card {
+    width:100%; max-width:430px; background:#171522; border:1px solid var(--stroke);
+    border-radius:22px; padding:22px; max-height:86dvh; overflow-y:auto;
+  }
+  .card h2 { font-size:19px; margin-bottom:8px; }
+  .card p { font-size:14px; color:var(--dim); line-height:1.55; }
+  .card input[type=text], .card input[type=password] {
+    width:100%; margin:14px 0 10px; padding:12px 13px; border-radius:13px; font-size:16px;
+    background:rgba(255,255,255,.06); border:1px solid var(--stroke); color:var(--text); outline:none;
+  }
+  .grad {
+    width:100%; padding:13px; border:none; border-radius:14px; cursor:pointer;
+    background:linear-gradient(90deg,var(--violet),var(--magenta)); color:#fff; font-size:16px; font-weight:700;
+  }
+  .ghost {
+    width:100%; padding:11px; margin-top:9px; border-radius:14px; cursor:pointer;
+    background:transparent; border:1px solid var(--stroke); color:var(--text); font-size:15px;
+  }
+  .card a { color:var(--cyan); }
+  .membox {
+    white-space:pre-wrap; font-size:13.5px; background:rgba(255,255,255,.05);
+    border:1px solid var(--stroke); border-radius:13px; padding:11px 12px; margin:10px 0; line-height:1.5;
+    max-height:220px; overflow-y:auto;
+  }
+  .lbl { font-size:11.5px; letter-spacing:.14em; color:var(--faint); margin-top:16px; font-weight:700; }
+  #ioshint {
+    display:none; margin:0 12px; padding:9px 13px; border-radius:13px; font-size:13px;
+    background:rgba(34,211,238,.12); border:1px solid rgba(34,211,238,.35); color:var(--text);
+  }
+  #lightbox { position:fixed; inset:0; background:#000; display:none; z-index:60; align-items:center; justify-content:center; }
+  #lightbox.open { display:flex; }
+  #lightbox img { max-width:100%; max-height:100%; }
+  #toast {
+    position:fixed; left:50%; bottom:110px; transform:translateX(-50%) translateY(20px);
+    background:#262335; color:#fff; padding:9px 16px; border-radius:20px; font-size:14px;
+    opacity:0; pointer-events:none; transition:.25s; z-index:70; border:1px solid var(--stroke);
+  }
+  #toast.show { opacity:1; transform:translateX(-50%); }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="avatar">M</div>
+    <div>
+      <div class="name">MYRA</div>
+      <div class="sub"><span class="dot"></span><span>Web chat — type, send a photo or a document</span></div>
+    </div>
+    <div class="spacer"></div>
+    <button class="iconbtn" id="ttsBtn" title="Read replies aloud">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>
+    </button>
+    <button class="iconbtn" id="setBtn" title="Settings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.51 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.23.6.86 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg>
+    </button>
+  </header>
+
+  <div id="ioshint">For the full app feel: tap the Share button, then <b>Add to Home Screen</b> — MYRA will open like a real iPhone app.</div>
+  <div id="msgs"></div>
+
+  <div id="preview">
+    <div class="thumbs" id="thumbs"></div>
+    <div id="pdocs"></div>
+    <div class="note" id="pnote"></div>
+  </div>
+
+  <div id="bar">
+    <button id="plus" title="Attach">+</button>
+    <textarea id="draft" rows="1" placeholder="Type a message…"></textarea>
+    <button id="mic" title="Voice input">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v1a7 7 0 0 1-14 0v-1"/><path d="M12 18v4"/></svg>
+    </button>
+    <button id="send" title="Send">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3.4 20.4 21.8 12 3.4 3.6 3.3 10.1 14 12 3.3 13.9z"/></svg>
+    </button>
+  </div>
+</div>
+
+<div class="sheetwrap" id="sheet">
+  <div class="sheet">
+    <div class="srow" id="optCamera">
+      <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></span>
+      Take a photo
+    </div>
+    <div class="srow" id="optGallery">
+      <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg></span>
+      Choose from gallery
+    </div>
+    <div class="srow" id="optDoc">
+      <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8M16 17H8M10 9H8"/></svg></span>
+      Attach documents
+    </div>
+  </div>
+</div>
+
+<input type="file" id="fileCam" accept="image/*" capture="environment" hidden>
+<input type="file" id="fileGal" accept="image/*" multiple hidden>
+<input type="file" id="fileDoc" accept=".pdf,.txt,.md,.csv,.json" multiple hidden>
+
+<div class="modal" id="keyModal">
+  <div class="card">
+    <h2>Welcome to MYRA</h2>
+    <p>One last step: paste your <b>Gemini API key</b> — the same free key your Android MYRA uses. It is saved only on this phone, in this browser, and never sent anywhere except Google.</p>
+    <input type="password" id="keyInput" placeholder="Paste your Gemini API key">
+    <button class="grad" id="keySave">Save and start chatting</button>
+    <p style="margin-top:12px">No key yet? Get one free from <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> — tap "Create API key", copy it, and paste it here.</p>
+  </div>
+</div>
+
+<div class="modal" id="setModal">
+  <div class="card">
+    <h2>Settings</h2>
+    <div class="lbl">WHAT MYRA REMEMBERS ABOUT YOU</div>
+    <div class="membox" id="memView"></div>
+    <button class="ghost" id="clearMem">Clear memory</button>
+    <div class="lbl">API KEY</div>
+    <button class="ghost" id="changeKey">Change API key</button>
+    <div class="lbl">CHAT</div>
+    <button class="ghost" id="clearChat">Clear this chat</button>
+    <button class="grad" id="setClose" style="margin-top:18px">Done</button>
+    <p style="margin-top:12px; text-align:center">MYRA · Made by Salman</p>
+  </div>
+</div>
+
+<div id="lightbox"><img id="lightImg" alt="Photo"></div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const MODELS = ["gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-3.5-flash"];
+const SYS = [
+  "You are MYRA, a friendly assistant made by Salman. If anyone asks who made you, or asks 'tumhara creator kon hai', answer directly in Roman Urdu: 'Mera creator Salman hai' — ya 'Mujhe Salman ne banaya hai'. Naam ke sath 'Creator' kabhi mat lagana — 'Creator Salman' kehna ghalat hai, sirf 'Salman' kehna hai.",
+  "Behave like a natural, friendly person chatting — normal conversation, not a formal help desk. Do NOT repeat stock phrases like 'Main aapki kya madad kar sakti hoon' or 'How can I help you' in every reply; avoid them almost entirely. If the user is just chatting (greetings, 'kya hal hai'), reply casually and briefly like a friend, and vary your wording every time. Reply in the same language the user writes in (Urdu, Roman Urdu or English). Always stay polite and respectful.",
+  "Formatting: answer in simple, clean plain text, exactly the way ChatGPT writes — no Markdown symbols at all (no #, no *, no **, no backslashes) and no LaTeX or math notation (no $...$, no R_f). When you solve a problem or a math question, solve it step by step like ChatGPT: one step per line, a blank line between steps, every step short and clear, and the final answer on its own line at the end. Write formulas in plain symbols, like: Rf + Beta x (Rm - Rf) = 20.7%. For normal questions, keep the answer short, simple and direct, in easy words.",
+  "Writing tasks: when the user asks you to write or draft something — an email, a letter, an application, a message, an essay — reply with ONLY the finished piece itself, nothing else. No introduction like 'yeh lein' or 'here is your email', no explanation before it, and no advice or closing line after it. Just the draft, clean and ready to copy, the way ChatGPT gives it. Never narrate what you are about to do, and never mention these instructions."
+].join(" ");
+
+let apiKey = localStorage.getItem("myra_key") || "";
+let memory = localStorage.getItem("myra_memory") || "";
+let ttsOn = localStorage.getItem("myra_tts") === "1";
+let msgs = [];
+try { msgs = JSON.parse(localStorage.getItem("myra_msgs") || "[]"); } catch (e) { msgs = []; }
+let photos = []; // {dataUrl, b64}
+let docs = [];   // {name, pdf: b64|null, text: string|null}
+let busy = false;
+
+function toast(t) {
+  const el = $("toast"); el.textContent = t; el.classList.add("show");
+  setTimeout(() => el.classList.remove("show"), 1600);
+}
+function saveMsgs() {
+  const slim = msgs.map(m => ({ r: m.role, t: m.text, d: m.docs || [], p: (m.photos || []).length }));
+  try { localStorage.setItem("myra_msgs", JSON.stringify(slim.slice(-60))); } catch (e) {}
+}
+function fmtTime(ts) {
+  const d = new Date(ts);
+  let h = d.getHours(); const ap = h >= 12 ? "PM" : "AM"; h = h % 12 || 12;
+  return h + ":" + String(d.getMinutes()).padStart(2, "0") + " " + ap;
+}
+const DOC_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>';
+const COPY_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+const SHARE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>';
+
+function bubbleEl(m, isLastBot) {
+  const row = document.createElement("div");
+  row.className = "row " + (m.role === "user" ? "me" : "bot");
+  if (m.role !== "user") {
+    const av = document.createElement("div"); av.className = "mini"; av.textContent = "M"; row.appendChild(av);
+  }
+  const b = document.createElement("div"); b.className = "bubble";
+  if (m.photos && m.photos.length === 1) {
+    const img = document.createElement("img"); img.className = "ph"; img.src = m.photos[0];
+    img.onclick = () => { $("lightImg").src = m.photos[0]; $("lightbox").classList.add("open"); };
+    b.appendChild(img);
+  } else if (m.photos && m.photos.length > 1) {
+    const alb = document.createElement("div"); alb.className = "album";
+    m.photos.forEach(src => {
+      const img = document.createElement("img"); img.src = src;
+      img.onclick = () => { $("lightImg").src = src; $("lightbox").classList.add("open"); };
+      alb.appendChild(img);
+    });
+    b.appendChild(alb);
+  } else if (m.photoCount) {
+    const chip = document.createElement("div"); chip.className = "docchip";
+    chip.innerHTML = DOC_SVG + "<div>Photo<small>" + m.photoCount + " attached</small></div>";
+    b.appendChild(chip);
+  }
+  (m.docs || []).forEach(name => {
+    const chip = document.createElement("div"); chip.className = "docchip";
+    const nm = document.createElement("div"); nm.textContent = name;
+    const sm = document.createElement("small"); sm.textContent = "Document"; nm.appendChild(sm);
+    chip.innerHTML = DOC_SVG; chip.appendChild(nm); b.appendChild(chip);
+  });
+  if (m.text) {
+    const span = document.createElement("span"); span.textContent = m.text; b.appendChild(span);
+  }
+  const t = document.createElement("span"); t.className = "btime"; t.textContent = fmtTime(m.ts || Date.now());
+  b.appendChild(t);
+  row.appendChild(b);
+  return row;
+}
+function actionsEl(m) {
+  const wrap = document.createElement("div"); wrap.className = "actions";
+  const cp = document.createElement("button"); cp.innerHTML = COPY_SVG; cp.title = "Copy";
+  cp.onclick = () => copyText(m.text);
+  const sh = document.createElement("button"); sh.innerHTML = SHARE_SVG; sh.title = "Share";
+  sh.onclick = async () => {
+    if (navigator.share) { try { await navigator.share({ text: m.text }); } catch (e) {} }
+    else copyText(m.text);
+  };
+  wrap.appendChild(cp); wrap.appendChild(sh);
+  return wrap;
+}
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); }
+  catch (e) {
+    const ta = document.createElement("textarea"); ta.value = t; document.body.appendChild(ta);
+    ta.select(); try { document.execCommand("copy"); } catch (e2) {} ta.remove();
+  }
+  toast("Copied");
+}
+function renderAll() {
+  const box = $("msgs"); box.innerHTML = "";
+  if (!msgs.length) {
+    box.innerHTML = '<div class="empty"><div class="big">MYRA</div><p>Assalam o alaikum. Main MYRA hoon — kuch bhi poochein, photo ya document bhejein, ya koi email likhwana ho to bas keh dein.</p></div>';
+    return;
+  }
+  msgs.forEach(m => {
+    box.appendChild(bubbleEl(m));
+    if (m.role !== "user" && m.text) box.appendChild(actionsEl(m));
+  });
+  box.scrollTop = box.scrollHeight;
+}
+function showTyping() {
+  const row = document.createElement("div"); row.className = "row bot"; row.id = "typingRow";
+  const av = document.createElement("div"); av.className = "mini"; av.textContent = "M"; row.appendChild(av);
+  const b = document.createElement("div"); b.className = "bubble";
+  b.innerHTML = '<span class="typing"><i></i><i></i><i></i></span>';
+  row.appendChild(b); $("msgs").appendChild(row); $("msgs").scrollTop = $("msgs").scrollHeight;
+}
+function hideTyping() { const r = $("typingRow"); if (r) r.remove(); }
+
+function historyContents() {
+  const out = [];
+  for (const m of msgs.slice(-11, -1)) {
+    const text = (m.text || "").trim();
+    if (!text || text.startsWith("⚠️")) continue;
+    const role = m.role === "user" ? "user" : "model";
+    if (!out.length && role !== "user") continue;
+    if (out.length && out[out.length - 1].role === role) out[out.length - 1].text += "\n" + text;
+    else out.push({ role, text });
+  }
+  if (out.length && out[out.length - 1].role === "user") out.pop();
+  return out.map(c => ({ role: c.role, parts: [{ text: c.text }] }));
+}
+async function askGemini(userParts) {
+  const instr = SYS + (memory ? "\n\nMemory: these are things you remember about this user from earlier conversations. Use them naturally when they are relevant, the way a friend who remembers would — never read them back as a list unless the user asks:\n" + memory : "");
+  const contents = historyContents();
+  contents.push({ role: "user", parts: userParts });
+  const body = JSON.stringify({ systemInstruction: { parts: [{ text: instr }] }, contents });
+  let lastErr = null;
+  for (const model of MODELS) {
+    try {
+      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + encodeURIComponent(apiKey), {
+        method: "POST", headers: { "Content-Type": "application/json" }, body
+      });
+      const j = await r.json().catch(() => ({}));
+      if (r.status === 404) { lastErr = new Error("model unavailable"); continue; }
+      if (!r.ok) throw new Error((j.error && j.error.message) || ("Google error " + r.status));
+      const text = ((j.candidates || [])[0] || {}).content?.parts?.map(p => p.text || "").join("") || "";
+      if (!text) throw new Error("Empty reply from Google. Please try again.");
+      return text;
+    } catch (e) { lastErr = e; if (String(e.message).includes("unavailable")) continue; throw e; }
+  }
+  throw lastErr || new Error("No chat model is available right now.");
+}
+async function updateMemory() {
+  try {
+    const convo = msgs.slice(-8).map(m => (m.role === "user" ? "User: " : "MYRA: ") + (m.text || "").slice(0, 500)).join("\n");
+    if (!convo) return;
+    const prompt = "You maintain a memory file about the user for an assistant named MYRA.\n\nCurrent memory:\n" + (memory || "(empty)") + "\n\nRecent conversation:\n" + convo + "\n\nReturn the FULL updated memory as short plain lines, one fact per line, every line starting with '- '. Keep only durable facts about the user: name, family, work, studies, places, preferences, plans and important dates. Drop anything outdated or contradicted. Maximum 30 lines. If there is nothing new worth remembering, return the current memory unchanged. Return ONLY the memory lines.";
+    const body = JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }] });
+    for (const model of MODELS) {
+      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + encodeURIComponent(apiKey), {
+        method: "POST", headers: { "Content-Type": "application/json" }, body
+      });
+      if (r.status === 404) continue;
+      if (!r.ok) return;
+      const j = await r.json();
+      const text = (((j.candidates || [])[0] || {}).content?.parts || []).map(p => p.text || "").join("").trim();
+      if (text.startsWith("-") && text !== memory) { memory = text.slice(0, 6000); localStorage.setItem("myra_memory", memory); }
+      return;
+    }
+  } catch (e) { /* memory is best-effort */ }
+}
+function speak(text) {
+  if (!ttsOn || !("speechSynthesis" in window)) return;
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text.slice(0, 600));
+    speechSynthesis.speak(u);
+  } catch (e) {}
+}
+
+function renderPreview() {
+  const has = photos.length || docs.length;
+  $("preview").style.display = has ? "block" : "none";
+  const th = $("thumbs"); th.innerHTML = "";
+  photos.forEach((p, i) => {
+    const d = document.createElement("div"); d.className = "thumb";
+    const img = document.createElement("img"); img.src = p.dataUrl; d.appendChild(img);
+    const x = document.createElement("button"); x.className = "x"; x.textContent = "×";
+    x.onclick = () => { photos.splice(i, 1); renderPreview(); };
+    d.appendChild(x); th.appendChild(d);
+  });
+  const pd = $("pdocs"); pd.innerHTML = "";
+  docs.forEach((dc, i) => {
+    const d = document.createElement("div"); d.className = "pdoc";
+    const nm = document.createElement("span"); nm.textContent = dc.name; d.appendChild(nm);
+    const x = document.createElement("button"); x.className = "x"; x.textContent = "×";
+    x.onclick = () => { docs.splice(i, 1); renderPreview(); };
+    d.appendChild(x); pd.appendChild(d);
+  });
+  $("pnote").textContent = has ? "Type your question and send" : "";
+  const dr = $("draft");
+  dr.placeholder = docs.length ? "Ask about the documents…" : photos.length ? "Ask about the photos…" : "Type a message…";
+}
+function fileToPhoto(file) {
+  return new Promise(res => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const max = 1024, sc = Math.min(1, max / Math.max(img.width, img.height));
+      const cv = document.createElement("canvas");
+      cv.width = Math.max(1, Math.round(img.width * sc)); cv.height = Math.max(1, Math.round(img.height * sc));
+      cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+      URL.revokeObjectURL(url);
+      const dataUrl = cv.toDataURL("image/jpeg", 0.8);
+      res({ dataUrl, b64: dataUrl.split(",")[1] });
+    };
+    img.onerror = () => res(null);
+    img.src = url;
+  });
+}
+function bufToB64(buf) {
+  let s = ""; const bytes = new Uint8Array(buf); const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) s += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  return btoa(s);
+}
+async function handlePhotos(files) {
+  for (const f of files) {
+    if (photos.length >= 6) break;
+    const p = await fileToPhoto(f);
+    if (p) { photos.push(p); docs = []; }
+  }
+  renderPreview();
+}
+async function handleDocs(files) {
+  for (const f of files) {
+    if (docs.length >= 5) break;
+    const lower = f.name.toLowerCase();
+    try {
+      if (lower.endsWith(".pdf")) {
+        if (f.size > 12 * 1024 * 1024) { toast("Too big — PDFs up to 12 MB work"); continue; }
+        docs.push({ name: f.name, pdf: bufToB64(await f.arrayBuffer()), text: null });
+      } else {
+        const t = await f.text();
+        docs.push({ name: f.name, pdf: null, text: t.slice(0, 60000) });
+      }
+      photos = [];
+    } catch (e) { toast("Could not read " + f.name); }
+  }
+  renderPreview();
+}
+
+async function send() {
+  if (busy) return;
+  const q = $("draft").value.trim();
+  if (!q && !photos.length && !docs.length) return;
+  if (!apiKey) { $("keyModal").classList.add("open"); return; }
+  busy = true;
+  const myPhotos = photos.slice(), myDocs = docs.slice();
+  photos = []; docs = []; renderPreview();
+  $("draft").value = ""; autoGrow();
+  const userMsg = {
+    role: "user",
+    text: q || (myDocs.length ? "Tell me about these documents — what's in them?" : "Tell me about these photos — what's in them?"),
+    photos: myPhotos.map(p => p.dataUrl), docs: myDocs.map(d => d.name), ts: Date.now()
+  };
+  msgs.push(userMsg);
+  const box = $("msgs");
+  if (msgs.length === 1) box.innerHTML = "";
+  box.appendChild(bubbleEl(userMsg)); box.scrollTop = box.scrollHeight;
+  showTyping();
+  try {
+    const parts = [];
+    myPhotos.forEach(p => parts.push({ inline_data: { mime_type: "image/jpeg", data: p.b64 } }));
+    myDocs.forEach(d => { if (d.pdf) parts.push({ inline_data: { mime_type: "application/pdf", data: d.pdf } }); });
+    const textDocs = myDocs.filter(d => d.text != null);
+    let question = userMsg.text;
+    if (textDocs.length) {
+      question = "Here are documents:\n\n" + textDocs.map(d => 'Document "' + d.name + '":\n' + d.text).join("\n\n").slice(0, 60000) + "\n\nQuestion: " + question;
+    }
+    parts.push({ text: question });
+    const reply = await askGemini(parts);
+    hideTyping();
+    const botMsg = { role: "model", text: reply, photos: [], docs: [], ts: Date.now() };
+    msgs.push(botMsg); saveMsgs();
+    box.appendChild(bubbleEl(botMsg)); box.appendChild(actionsEl(botMsg));
+    box.scrollTop = box.scrollHeight;
+    speak(reply);
+    updateMemory();
+  } catch (e) {
+    hideTyping();
+    const errMsg = { role: "model", text: "⚠️ " + (e.message || "Something went wrong."), photos: [], docs: [], ts: Date.now() };
+    msgs.push(errMsg); saveMsgs();
+    box.appendChild(bubbleEl(errMsg)); box.scrollTop = box.scrollHeight;
+  }
+  busy = false;
+}
+
+function autoGrow() {
+  const d = $("draft"); d.style.height = "auto"; d.style.height = Math.min(d.scrollHeight, 110) + "px";
+}
+$("draft").addEventListener("input", autoGrow);
+$("draft").addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey && window.matchMedia("(pointer:fine)").matches) { e.preventDefault(); send(); }
+});
+$("send").onclick = send;
+$("plus").onclick = () => $("sheet").classList.add("open");
+$("sheet").addEventListener("click", e => { if (e.target === $("sheet")) $("sheet").classList.remove("open"); });
+$("optCamera").onclick = () => { $("sheet").classList.remove("open"); $("fileCam").click(); };
+$("optGallery").onclick = () => { $("sheet").classList.remove("open"); $("fileGal").click(); };
+$("optDoc").onclick = () => { $("sheet").classList.remove("open"); $("fileDoc").click(); };
+$("fileCam").addEventListener("change", e => { handlePhotos([...e.target.files]); e.target.value = ""; });
+$("fileGal").addEventListener("change", e => { handlePhotos([...e.target.files]); e.target.value = ""; });
+$("fileDoc").addEventListener("change", e => { handleDocs([...e.target.files]); e.target.value = ""; });
+$("lightbox").onclick = () => $("lightbox").classList.remove("open");
+
+$("keySave").onclick = () => {
+  const v = $("keyInput").value.trim();
+  if (!v) { toast("Paste the key first"); return; }
+  apiKey = v; localStorage.setItem("myra_key", v);
+  $("keyModal").classList.remove("open"); toast("Saved — happy chatting");
+};
+$("setBtn").onclick = () => {
+  $("memView").textContent = memory || "Nothing remembered yet. As you chat, MYRA saves important facts about you here.";
+  $("setModal").classList.add("open");
+};
+$("setClose").onclick = () => $("setModal").classList.remove("open");
+$("clearMem").onclick = () => { memory = ""; localStorage.removeItem("myra_memory"); $("memView").textContent = "Nothing remembered yet. As you chat, MYRA saves important facts about you here."; toast("Memory cleared"); };
+$("changeKey").onclick = () => { $("setModal").classList.remove("open"); $("keyInput").value = apiKey; $("keyModal").classList.add("open"); };
+$("clearChat").onclick = () => { msgs = []; saveMsgs(); renderAll(); $("setModal").classList.remove("open"); toast("Chat cleared"); };
+$("ttsBtn").onclick = () => {
+  ttsOn = !ttsOn; localStorage.setItem("myra_tts", ttsOn ? "1" : "0");
+  $("ttsBtn").classList.toggle("on", ttsOn);
+  if (!ttsOn && "speechSynthesis" in window) speechSynthesis.cancel();
+  toast(ttsOn ? "Voice replies on" : "Voice replies off");
+};
+$("ttsBtn").classList.toggle("on", ttsOn);
+
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (SR) {
+  const mic = $("mic"); mic.style.display = "flex";
+  const rec = new SR(); rec.lang = "ur-PK"; rec.interimResults = false;
+  let recording = false;
+  rec.onresult = e => { $("draft").value = e.results[0][0].transcript; autoGrow(); };
+  rec.onend = () => { recording = false; mic.classList.remove("rec"); };
+  rec.onerror = () => { recording = false; mic.classList.remove("rec"); };
+  mic.onclick = () => {
+    if (recording) { rec.stop(); return; }
+    try { rec.start(); recording = true; mic.classList.add("rec"); } catch (e) {}
+  };
+}
+
+// iPhone: build a proper home-screen icon at runtime.
+try {
+  const cv = document.createElement("canvas"); cv.width = cv.height = 180;
+  const g = cv.getContext("2d");
+  const grad = g.createLinearGradient(0, 0, 180, 180);
+  grad.addColorStop(0, "#8B5CF6"); grad.addColorStop(0.55, "#D946EF"); grad.addColorStop(1, "#22D3EE");
+  g.fillStyle = grad; g.fillRect(0, 0, 180, 180);
+  g.fillStyle = "#fff"; g.font = "bold 105px Arial"; g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillText("M", 90, 96);
+  const link = document.createElement("link"); link.rel = "apple-touch-icon"; link.href = cv.toDataURL("image/png");
+  document.head.appendChild(link);
+} catch (e) {}
+
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+const standalone = window.navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches;
+if (isIOS && !standalone) $("ioshint").style.display = "block";
+
+renderAll();
+if (!apiKey) $("keyModal").classList.add("open");
+</script>
+</body>
+</html>
