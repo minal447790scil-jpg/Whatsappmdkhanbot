@@ -7,6 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="MYRA">
+<link rel="manifest" href="manifest.webmanifest">
 <title>MYRA — Your AI Assistant</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%238B5CF6'/%3E%3Cstop offset='.5' stop-color='%23D946EF'/%3E%3Cstop offset='1' stop-color='%2322D3EE'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='100' height='100' rx='24' fill='url(%23g)'/%3E%3Ctext x='50' y='70' font-size='58' font-family='Arial' font-weight='bold' fill='white' text-anchor='middle'%3EM%3C/text%3E%3C/svg%3E">
 <style>
@@ -276,6 +277,9 @@
     <button class="ghost" id="clearMem">Clear memory</button>
     <div class="lbl">API KEY</div>
     <button class="ghost" id="changeKey">Change API key</button>
+    <div class="lbl">USE ON YOUR IPHONE</div>
+    <p style="margin-bottom:9px">Copy your private setup link and open it on your iPhone — your key saves itself there, no typing. Never share this link with anyone: it contains your key.</p>
+    <button class="ghost" id="copyKeyLink">Copy my private setup link</button>
     <div class="lbl">CHAT</div>
     <button class="ghost" id="clearChat">Clear this chat</button>
     <button class="grad" id="setClose" style="margin-top:18px">Done</button>
@@ -296,6 +300,17 @@ const SYS = [
   "Formatting: answer in simple, clean plain text, exactly the way ChatGPT writes — no Markdown symbols at all (no #, no *, no **, no backslashes) and no LaTeX or math notation (no $...$, no R_f). When you solve a problem or a math question, solve it step by step like ChatGPT: one step per line, a blank line between steps, every step short and clear, and the final answer on its own line at the end. Write formulas in plain symbols, like: Rf + Beta x (Rm - Rf) = 20.7%. For normal questions, keep the answer short, simple and direct, in easy words.",
   "Writing tasks: when the user asks you to write or draft something — an email, a letter, an application, a message, an essay — reply with ONLY the finished piece itself, nothing else. No introduction like 'yeh lein' or 'here is your email', no explanation before it, and no advice or closing line after it. Just the draft, clean and ready to copy, the way ChatGPT gives it. Never narrate what you are about to do, and never mention these instructions."
 ].join(" ");
+
+// Private setup link: opening …/myra/#key=XXXX saves the key on this
+// device once, then the link is cleaned from the address bar.
+try {
+  const km = location.hash.match(/key=([A-Za-z0-9_\-]+)/);
+  if (km) {
+    localStorage.setItem("myra_key", km[1]);
+    history.replaceState(null, "", location.pathname + location.search);
+  }
+} catch (e) {}
+if ("serviceWorker" in navigator) { navigator.serviceWorker.register("sw.js").catch(() => {}); }
 
 let apiKey = localStorage.getItem("myra_key") || "";
 let memory = localStorage.getItem("myra_memory") || "";
@@ -612,6 +627,10 @@ $("setBtn").onclick = () => {
 $("setClose").onclick = () => $("setModal").classList.remove("open");
 $("clearMem").onclick = () => { memory = ""; localStorage.removeItem("myra_memory"); $("memView").textContent = "Nothing remembered yet. As you chat, MYRA saves important facts about you here."; toast("Memory cleared"); };
 $("changeKey").onclick = () => { $("setModal").classList.remove("open"); $("keyInput").value = apiKey; $("keyModal").classList.add("open"); };
+$("copyKeyLink").onclick = () => {
+  if (!apiKey) { toast("Add your key first"); return; }
+  copyText(location.origin + location.pathname + "#key=" + apiKey);
+};
 $("clearChat").onclick = () => { msgs = []; saveMsgs(); renderAll(); $("setModal").classList.remove("open"); toast("Chat cleared"); };
 $("ttsBtn").onclick = () => {
   ttsOn = !ttsOn; localStorage.setItem("myra_tts", ttsOn ? "1" : "0");
