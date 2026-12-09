@@ -207,8 +207,10 @@ async function fetchVideoFile(videoId) {
                     const vUrl = await vf.decipher(yt.session.player);
                     const aUrl = await af.decipher(yt.session.player);
                     if (vUrl && aUrl) {
-                        const vb = await urlToFile(vUrl, CLIENT_UA[client], vF);
-                        const ab = await urlToFile(aUrl, CLIENT_UA[client], aF);
+                        const [vb, ab] = await Promise.all([
+                            urlToFile(vUrl, CLIENT_UA[client], vF),
+                            urlToFile(aUrl, CLIENT_UA[client], aF)
+                        ]);
                         if (vb > 10000 && ab > 1000) {
                             const bytes = await mergeAV(vF, aF, outC);
                             if (bytes > 10000) {
@@ -262,8 +264,10 @@ async function fetchVideoFile(videoId) {
                 const vF = tmpFile("v", ".mp4");
                 const aF = tmpFile("a", ".m4a");
                 const out = tmpFile("piped", ".mp4");
-                const vb = await urlToFile(pickV.url, "Mozilla/5.0", vF);
-                const ab = await urlToFile(pickA.url, "Mozilla/5.0", aF);
+                const [vb, ab] = await Promise.all([
+                    urlToFile(pickV.url, "Mozilla/5.0", vF),
+                    urlToFile(pickA.url, "Mozilla/5.0", aF)
+                ]);
                 if (vb > 10000 && ab > 1000) {
                     const bytes = await mergeAV(vF, aF, out);
                     if (bytes > 10000) {
@@ -355,19 +359,36 @@ async function videoCommand(sock, chatId, message) {
             String(video.title || "video").replace(/[^\w\s.-]/g, "").trim().slice(0, 80) +
             ".mp4";
 
-        if (downloaded.bytes <= 15_500_000) {
-            // Small enough to play inside WhatsApp as a normal video.
-            const videoBuffer = fs.readFileSync(downloaded.file);
-            await sock.sendMessage(
-                chatId,
-                {
-                    video: videoBuffer,
-                    mimetype: "video/mp4",
-                    fileName: safeName,
-                    caption
-                },
-                { quoted: message }
-            );
+        if (downloaded.bytes <= 100 * 1024 * 1024) {
+            // A normal playable WhatsApp video, sent by file path
+            // (Baileys 7 crashes on raw streams); buffer is the backup.
+            try {
+                await sock.sendMessage(
+                    chatId,
+                    {
+                        video: { url: downloaded.file },
+                        mimetype: "video/mp4",
+                        fileName: safeName,
+                        caption
+                    },
+                    { quoted: message }
+                );
+            } catch (sendErr) {
+                console.log(
+                    "[VIDEO] video-by-path failed, retrying with buffer:",
+                    sendErr.message
+                );
+                await sock.sendMessage(
+                    chatId,
+                    {
+                        video: fs.readFileSync(downloaded.file),
+                        mimetype: "video/mp4",
+                        fileName: safeName,
+                        caption
+                    },
+                    { quoted: message }
+                );
+            }
         } else {
             // Too big for a WhatsApp video — as a document the FULL
             // file (a whole movie included) still arrives. Baileys 7
