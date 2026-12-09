@@ -306,12 +306,15 @@ async function videoCommand(sock, chatId, message) {
             /(?:youtube\.com\/(?:watch\?v=|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/
         );
         if (idMatch) {
-            try {
-                const byId = await yts({ videoId: idMatch[1] });
-                if (byId && byId.title) video = byId;
-            } catch (e) {
-                // fall through to search
-            }
+            const byId = await yts({ videoId: idMatch[1] }).catch(() => null);
+            video = byId && byId.title
+                ? byId
+                : {
+                      title: "YouTube Video",
+                      thumbnail:
+                          "https://i.ytimg.com/vi/" + idMatch[1] + "/hqdefault.jpg",
+                      videoId: idMatch[1]
+                  };
         }
         if (!video) {
             const search = await yts(query);
@@ -367,17 +370,36 @@ async function videoCommand(sock, chatId, message) {
             );
         } else {
             // Too big for a WhatsApp video — as a document the FULL
-            // file (a whole movie included) still arrives.
-            await sock.sendMessage(
-                chatId,
-                {
-                    document: fs.createReadStream(downloaded.file),
-                    mimetype: "video/mp4",
-                    fileName: safeName,
-                    caption
-                },
-                { quoted: message }
-            );
+            // file (a whole movie included) still arrives. Baileys 7
+            // crashes on a raw read stream, so the file goes by path;
+            // if that ever fails, a plain buffer is the backup.
+            try {
+                await sock.sendMessage(
+                    chatId,
+                    {
+                        document: { url: downloaded.file },
+                        mimetype: "video/mp4",
+                        fileName: safeName,
+                        caption
+                    },
+                    { quoted: message }
+                );
+            } catch (sendErr) {
+                console.log(
+                    "[VIDEO] document-by-path failed, retrying with buffer:",
+                    sendErr.message
+                );
+                await sock.sendMessage(
+                    chatId,
+                    {
+                        document: fs.readFileSync(downloaded.file),
+                        mimetype: "video/mp4",
+                        fileName: safeName,
+                        caption
+                    },
+                    { quoted: message }
+                );
+            }
         }
 
         await sock.sendMessage(chatId, {
