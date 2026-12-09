@@ -90,10 +90,69 @@ async function streamToFile(stream, file, timeoutMs = 12 * 60 * 1000) {
 }
 
 async function urlToFile(url, ua, file) {
+    const headers = { "User-Agent": ua || "Mozilla/5.0" };
+    // Chunked parallel download: YouTube throttles a single
+    // connection from a server IP, so the file is fetched in 4
+    // ranged parts at once and joined. Any problem and it falls
+    // back to one plain stream.
+    try {
+        const probe = await axios.get(url, {
+            responseType: "stream",
+            timeout: 30000,
+            headers: { ...headers, Range: "bytes=0-0" }
+        });
+        const total = parseInt(
+            String(probe.headers["content-range"] || "").split("/")[1] || "0",
+            10
+        );
+        probe.data.destroy();
+        if (total > 4 * 1024 * 1024) {
+            const PARTS = 4;
+            const chunk = Math.ceil(total / PARTS);
+            const parts = [];
+            await Promise.all(
+                Array.from({ length: PARTS }, async (_, i) => {
+                    const start = i * chunk;
+                    const end = Math.min(total - 1, start + chunk - 1);
+                    const partFile = file + ".part" + i;
+                    parts[i] = partFile;
+                    const resp = await axios.get(url, {
+                        responseType: "stream",
+                        timeout: 12 * 60 * 1000,
+                        headers: { ...headers, Range: `bytes=${start}-${end}` }
+                    });
+                    await pipeline(resp.data, fs.createWriteStream(partFile));
+                })
+            );
+            await new Promise((resolve, reject) => {
+                const out = fs.createWriteStream(file);
+                let idx = 0;
+                const next = () => {
+                    if (idx >= parts.length) {
+                        out.end();
+                        resolve();
+                        return;
+                    }
+                    const rs = fs.createReadStream(parts[idx++]);
+                    rs.on("error", reject);
+                    rs.on("end", next);
+                    rs.pipe(out, { end: false });
+                };
+                out.on("error", reject);
+                next();
+            });
+            cleanup(...parts);
+            const size = fileSize(file);
+            if (size === total) return size;
+            console.log("[VIDEO] chunked size mismatch, refetching plain");
+        }
+    } catch (e) {
+        console.log("[VIDEO] chunked download failed, falling back:", e.message);
+    }
     const resp = await axios.get(url, {
         responseType: "stream",
         timeout: 12 * 60 * 1000,
-        headers: { "User-Agent": ua || "Mozilla/5.0", Range: "bytes=0-" }
+        headers: { ...headers, Range: "bytes=0-" }
     });
     await pipeline(resp.data, fs.createWriteStream(file));
     return fileSize(file);
@@ -158,27 +217,31 @@ async function fetchVideoFile(videoId) {
                 continue;
             }
 
-            // A) The library's own downloader, best muxed MP4.
-            const outA = tmpFile("yt", ".mp4");
-            try {
-                const stream = await info.download({
-                    type: "video+audio",
-                    quality: "best",
-                    format: "mp4"
-                });
-                const bytes = await streamToFile(stream, outA);
-                if (bytes > 10000) {
-                    console.log("[VIDEO] via", client, "library download,", bytes, "bytes");
-                    return { file: outA, bytes, source: client };
+            // A) The library's own downloader — only when this client
+            // actually has a ready-made muxed MP4. Trying it blindly
+            // (most music videos have none) just burns time.
+            const muxed = pickMuxed(sd.formats);
+            if (muxed) {
+                const outA = tmpFile("yt", ".mp4");
+                try {
+                    const stream = await info.download({
+                        type: "video+audio",
+                        quality: "best",
+                        format: "mp4"
+                    });
+                    const bytes = await streamToFile(stream, outA);
+                    if (bytes > 10000) {
+                        console.log("[VIDEO] via", client, "library download,", bytes, "bytes");
+                        return { file: outA, bytes, source: client };
+                    }
+                    console.log("[VIDEO] client", client, ": library download too small:", bytes);
+                } catch (e) {
+                    console.log("[VIDEO] client", client, "library download failed:", e.message);
                 }
-                console.log("[VIDEO] client", client, ": library download too small:", bytes);
-            } catch (e) {
-                console.log("[VIDEO] client", client, "library download failed:", e.message);
+                cleanup(outA);
             }
-            cleanup(outA);
 
             // B) Direct fetch of a deciphered muxed URL.
-            const muxed = pickMuxed(sd.formats);
             if (muxed) {
                 const outB = tmpFile("yt", ".mp4");
                 try {
