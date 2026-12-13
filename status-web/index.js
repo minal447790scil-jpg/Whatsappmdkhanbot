@@ -312,4 +312,25 @@ client.on('message_revoke_everyone', async (after, before) => {
 });
 
 console.log('[WEB] client initialize ho raha hai...');
-client.initialize().catch((e) => console.log('[WEB] initialize error:', e.message));
+(async () => {
+    try {
+        await client.initialize();
+    } catch (e) {
+        console.log('[WEB] initialize error:', e.message);
+        // Saved profile phans jaye to har restart par wohi 30s timeout
+        // ata hai aur pairing code bhi nahi banta. Auth folder saaf
+        // karke ek dafa fresh try karo — is se code lazmi generate hoga.
+        console.log('[WEB] phansa hua session saaf karke dobara try kar raha hun...');
+        try { await client.destroy(); } catch (err) {}
+        try {
+            for (const entry of fs.readdirSync('/app/.wwebjs_auth')) {
+                fs.rmSync(path.join('/app/.wwebjs_auth', entry), { recursive: true, force: true });
+            }
+        } catch (err) {
+            console.log('[WEB] session saaf nahi hua:', err.message);
+        }
+        await new Promise((res) => setTimeout(res, 5000));
+        client.initialize().catch((e2) =>
+            console.log('[WEB] dobara initialize error:', e2.message));
+    }
+})();
