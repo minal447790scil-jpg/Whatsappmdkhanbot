@@ -114,6 +114,56 @@ async function notifySaver(type, value) {
     }
 }
 
+// Pairing code kabhi kabhi WhatsApp Web ki taraf se fail ho jata hai
+// (error "t") — khaas taur par bar bar code mangne par. Aisi surat mein
+// client ko fresh restart karke dobara try karo, aur nakami par ruk kar
+// wait karo, har 20 second mein hammer mat karo.
+let codeErrors = 0;
+let pairingInFlight = false;
+function waitForQr(timeoutMs) {
+    return new Promise((resolve) => {
+        const t = setTimeout(() => { cleanup(); resolve(false); }, timeoutMs);
+        const onQr = () => { cleanup(); resolve(true); };
+        const onReady = () => { cleanup(); resolve(false); };
+        function cleanup() {
+            clearTimeout(t);
+            client.removeListener('qr', onQr);
+            client.removeListener('ready', onReady);
+        }
+        client.once('qr', onQr);
+        client.once('ready', onReady);
+    });
+}
+async function restartClient() {
+    console.log('[WEB] client restart kar raha hun (fresh page)...');
+    try { await client.destroy(); } catch (e) {}
+    await new Promise((res) => setTimeout(res, 3000));
+    client.initialize().catch((e) => console.log('[WEB] restart initialize error:', e.message));
+}
+async function freshPairingCode() {
+    while (pairingInFlight) await new Promise((res) => setTimeout(res, 2000));
+    pairingInFlight = true;
+    try {
+        try {
+            const code = await client.requestPairingCode(PHONE);
+            codeErrors = 0;
+            return code;
+        } catch (e) {
+            console.log('[WEB] pairing code error:', e.message, '— client restart karke dobara try');
+            const qrPromise = waitForQr(60000);
+            await restartClient();
+            const gotQr = await qrPromise;
+            if (saverReady) return null;
+            if (!gotQr) throw e;
+            const code = await client.requestPairingCode(PHONE);
+            codeErrors = 0;
+            return code;
+        }
+    } finally {
+        pairingInFlight = false;
+    }
+}
+
 // Main bot Telegram par "STATUS SAVER" dabane par yahan se fresh
 // pairing code mangta hai — har click par naya code
 const http = require('http');
@@ -124,7 +174,8 @@ http.createServer(async (req, res) => {
     if (req.headers['x-helper-key'] !== KEY) return send(403, { error: 'bad key' });
     if (saverReady) return send(200, { ready: true });
     try {
-        const code = await client.requestPairingCode(PHONE);
+        const code = await freshPairingCode();
+        if (!code) return send(200, { ready: true });
         console.log('[WEB] Telegram click par fresh pairing code banaya');
         codeRequested = true;
         if (saverCodeTimer) clearTimeout(saverCodeTimer);
@@ -142,7 +193,8 @@ client.on('qr', async () => {
     if (saverCodeSends >= 20) return; // Telegram par spam na ho
     codeRequested = true;
     try {
-        const code = await client.requestPairingCode(PHONE);
+        const code = await freshPairingCode();
+        if (!code) return;
         console.log('========================================');
         console.log('PAIRING CODE: ' + code);
         console.log('========================================');
@@ -153,8 +205,11 @@ client.on('qr', async () => {
         if (saverCodeTimer) clearTimeout(saverCodeTimer);
         saverCodeTimer = setTimeout(() => { codeRequested = false; }, 150000);
     } catch (e) {
-        console.log('[WEB] pairing code error:', e.message);
-        codeRequested = false;
+        codeErrors++;
+        const waitMs = codeErrors >= 5 ? 300000 : 60000;
+        console.log('[WEB] pairing code fail (' + codeErrors + '), ' + (waitMs / 1000) + 's ruk kar dobara try hoga');
+        if (saverCodeTimer) clearTimeout(saverCodeTimer);
+        saverCodeTimer = setTimeout(() => { codeRequested = false; }, waitMs);
     }
 });
 

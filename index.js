@@ -159,7 +159,7 @@ tgBot.on('message', async (msg) => {
         // Har click par status-web se fresh pairing code mangwao
         try {
             const ctrl = new AbortController();
-            const timer = setTimeout(() => ctrl.abort(), 25000);
+            const timer = setTimeout(() => ctrl.abort(), 100000);
             const res = await fetch((process.env.STATUS_WEB_URL || 'http://status-web.railway.internal:8080') + '/pair', {
                 method: 'POST',
                 headers: { 'x-helper-key': process.env.HELPER_KEY || '' },
@@ -174,10 +174,10 @@ tgBot.on('message', async (msg) => {
             } else if (data.ready) {
                 await tgBot.sendMessage(chatId, '✅ *STATUS SAVER* is currently online.', { parse_mode: 'Markdown' });
             } else {
-                await tgBot.sendMessage(chatId, '⚠️ *STATUS SAVER* is starting. Tap again in a few seconds.', { parse_mode: 'Markdown' });
+                await tgBot.sendMessage(chatId, '⚠️ Could not generate a code. Tap again in a minute.', { parse_mode: 'Markdown' });
             }
         } catch (e) {
-            await tgBot.sendMessage(chatId, '⚠️ *STATUS SAVER* is not responding. Tap again in a few seconds.', { parse_mode: 'Markdown' });
+            await tgBot.sendMessage(chatId, '⚠️ Could not generate a code. Tap again in a minute.', { parse_mode: 'Markdown' });
         }
         return;
     }
