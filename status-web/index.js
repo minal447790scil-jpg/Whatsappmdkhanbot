@@ -140,13 +140,42 @@ async function restartClient() {
     await new Promise((res) => setTimeout(res, 3000));
     client.initialize().catch((e) => console.log('[WEB] restart initialize error:', e.message));
 }
+
+// Library ke requestPairingCode ki jagah direct WA Web API call:
+// ek click par sirf ek try, koi auto-regenerate interval nahi,
+// aur har step ka log taake error ki asal jagah pata chale.
+async function directPairingCode() {
+    const out = await client.pupPage.evaluate(async (phone) => {
+        const r = { steps: [] };
+        try { r.socketState = window.require('WAWebSocketModel').Socket.state; }
+        catch (e) { r.socketState = 'err:' + (e && e.message); }
+        try {
+            const api = window.require('WAWebAltDeviceLinkingApi');
+            r.apiKeys = Object.keys(api);
+            api.setPairingType('ALT_DEVICE_LINKING');
+            r.steps.push('setPairingType ok');
+            await api.initializeAltDeviceLinking();
+            r.steps.push('initialize ok');
+            r.code = await api.startAltLinkingFlow(phone, true);
+            r.steps.push('start ok');
+        } catch (e) {
+            r.error = String((e && e.message) || e);
+            r.errorName = e && e.name;
+        }
+        return r;
+    }, PHONE);
+    console.log('[WEB] pairing diagnosis:', JSON.stringify(out).slice(0, 500));
+    if (out.code) return out.code;
+    throw new Error(out.error || 'pairing failed');
+}
+
 let lastProfileReset = 0;
 async function freshPairingCode(allowReset) {
     while (pairingInFlight) await new Promise((res) => setTimeout(res, 2000));
     pairingInFlight = true;
     try {
         try {
-            const code = await client.requestPairingCode(PHONE);
+            const code = await directPairingCode();
             codeErrors = 0;
             return code;
         } catch (e) {
@@ -172,7 +201,7 @@ async function freshPairingCode(allowReset) {
             const gotQr = await qrPromise;
             if (saverReady) return null;
             if (!gotQr) throw e;
-            const code = await client.requestPairingCode(PHONE);
+            const code = await directPairingCode();
             codeErrors = 0;
             return code;
         }
