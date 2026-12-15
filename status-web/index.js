@@ -196,7 +196,15 @@ async function probeStatusStore() {
         console.log('[WEB] probe error:', e.message);
     }
 }
-client.on('auth_failure', (m) => console.log('[WEB] auth failure:', m));
+client.on('auth_failure', async (m) => {
+    console.log('[WEB] auth failure:', m);
+    saverReady = false;
+    notifySaver('offline', 'auth failure');
+    try { await client.destroy(); } catch (e) {}
+    setTimeout(() => {
+        client.initialize().catch((e) => console.log('[WEB] auth failure ke baad initialize error:', e.message));
+    }, 5000);
+});
 client.on('disconnected', async (r) => {
     console.log('[WEB] disconnected:', r);
     saverReady = false;
@@ -348,24 +356,45 @@ client.on('message_revoke_everyone', async (after, before) => {
 
 console.log('[WEB] client initialize ho raha hai...');
 (async () => {
-    try {
-        await client.initialize();
-    } catch (e) {
-        console.log('[WEB] initialize error:', e.message);
-        // Saved profile phans jaye to har restart par wohi 30s timeout
-        // ata hai aur pairing code bhi nahi banta. Auth folder saaf
-        // karke ek dafa fresh try karo — is se code lazmi generate hoga.
-        console.log('[WEB] phansa hua session saaf karke dobara try kar raha hun...');
-        try { await client.destroy(); } catch (err) {}
+    // Pehli nakami par session NAHI urana — aksar sirf slow start hota
+    // hai aur dobara try se wohi saved session chal jata hai, pair dobara
+    // nahi karna parta. Session sirf tab saaf karo jab do dafa lagatar
+    // initialize fail ho (profile waqai phansa ho).
+    for (let attempt = 1; attempt <= 3; attempt++) {
         try {
-            for (const entry of fs.readdirSync('/app/.wwebjs_auth')) {
-                fs.rmSync(path.join('/app/.wwebjs_auth', entry), { recursive: true, force: true });
+            await client.initialize();
+            return;
+        } catch (e) {
+            console.log('[WEB] initialize error (try ' + attempt + '):', e.message);
+            try { await client.destroy(); } catch (err) {}
+            if (attempt === 2) {
+                console.log('[WEB] phansa hua session saaf karke dobara try kar raha hun...');
+                try {
+                    for (const entry of fs.readdirSync('/app/.wwebjs_auth')) {
+                        fs.rmSync(path.join('/app/.wwebjs_auth', entry), { recursive: true, force: true });
+                    }
+                } catch (err) {
+                    console.log('[WEB] session saaf nahi hua:', err.message);
+                }
             }
-        } catch (err) {
-            console.log('[WEB] session saaf nahi hua:', err.message);
+            if (attempt < 3) await new Promise((res) => setTimeout(res, 5000));
         }
-        await new Promise((res) => setTimeout(res, 5000));
-        client.initialize().catch((e2) =>
-            console.log('[WEB] dobara initialize error:', e2.message));
     }
+    console.log('[WEB] initialize teen dafa fail — ruk gaya hun');
+    notifySaver('offline', 'initialize failed');
 })();
+
+// Railway restart par container band hota hai — Chromium saaf band karo
+// taake profile kharab na ho aur session volume par mehfooz rahe,
+// warna har restart par dobara pair karna parta hai
+let shuttingDown = false;
+async function gracefulShutdown(signal) {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log('[WEB] ' + signal + ' mila — client saaf band kar raha hun...');
+    setTimeout(() => process.exit(0), 8000).unref();
+    try { await client.destroy(); } catch (e) {}
+    process.exit(0);
+}
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));

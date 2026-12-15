@@ -99,12 +99,12 @@ onStatusSaverEvent(async (ev) => {
         if (!chatId) return;
         if (ev.type === 'code' && ev.value) {
             await tgBot.sendMessage(chatId,
-                '📸 *STATUS SAVER PAIRING CODE*\n\n`' + ev.value + '`\n\nWhatsApp → Linked Devices → Link with phone number mein ye code dalo.\nCode expire ho jaye to naya code khud yahin ajayega.',
+                '📸 *STATUS SAVER PAIRING CODE*\n\n`' + ev.value + '`\n\nWhatsApp → Linked Devices → Link with phone number.',
                 { parse_mode: 'Markdown' });
         } else if (ev.type === 'ready') {
-            await tgBot.sendMessage(chatId, '✅ *STATUS SAVER ONLINE* hai — statuses save hona shuru ho gaye hain.', { parse_mode: 'Markdown' });
+            await tgBot.sendMessage(chatId, '✅ *STATUS SAVER* is online.', { parse_mode: 'Markdown' });
         } else if (ev.type === 'offline') {
-            await tgBot.sendMessage(chatId, '⚠️ *STATUS SAVER OFFLINE* ho gaya hai. Pairing code jald yahin ajayega.', { parse_mode: 'Markdown' });
+            await tgBot.sendMessage(chatId, '⚠️ *STATUS SAVER* is offline. A pairing code will be sent here shortly.', { parse_mode: 'Markdown' });
         }
     } catch (e) {}
 });
@@ -151,15 +151,15 @@ tgBot.on('message', async (msg) => {
         botData.statusSaverChatId = chatId;
         saveBotData();
         await tgBot.sendMessage(chatId,
-            '📸 *STATUS SAVER* feature on ho gaya hai.\n\nJab bhi status saver offline hoga, pairing code khud yahin Telegram par ajayega — kisi se mangne ki zaroorat nahi. Online/offline ki khabar bhi yahin milegi.',
+            '📸 *STATUS SAVER* enabled.\nPairing codes and status alerts will be sent here automatically.',
             { parse_mode: 'Markdown' });
         const last = getLastSaverEvent();
         if (last && last.type === 'code' && last.value && (Date.now() - last.time) < 150000) {
             await tgBot.sendMessage(chatId,
-                '📸 *STATUS SAVER PAIRING CODE*\n\n`' + last.value + '`\n\nWhatsApp → Linked Devices → Link with phone number mein ye code dalo.',
+                '📸 *STATUS SAVER PAIRING CODE*\n\n`' + last.value + '`\n\nWhatsApp → Linked Devices → Link with phone number.',
                 { parse_mode: 'Markdown' });
         } else if (last && last.type === 'ready') {
-            await tgBot.sendMessage(chatId, '✅ Status Saver is waqt *ONLINE* hai.', { parse_mode: 'Markdown' });
+            await tgBot.sendMessage(chatId, '✅ *STATUS SAVER* is currently online.', { parse_mode: 'Markdown' });
         }
         return;
     }
