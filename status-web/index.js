@@ -93,15 +93,43 @@ const client = new Client({
     }
 });
 
+// Status Saver ki khabar main bot ko bhejo — wahan se Telegram par
+// owner ko mil jati hai, taake pairing code bar bar kisi se mangna na pare
+let saverReady = false;
+let saverCodeSends = 0;
+let saverCodeTimer = null;
+async function notifySaver(type, value) {
+    try {
+        const res = await fetch(BOT_URL + '/status-saver', {
+            method: 'POST',
+            headers: {
+                'x-helper-key': KEY,
+                'x-saver-type': type,
+                'x-saver-value': encodeURIComponent(String(value || ''))
+            }
+        });
+        console.log('[WEB] status saver khabar bheji:', type, 'jawab:', res.status);
+    } catch (e) {
+        console.log('[WEB] status saver khabar fail:', e.message);
+    }
+}
+
 client.on('qr', async () => {
     console.log('[WEB] qr event (session not authenticated yet)');
-    if (codeRequested) return;
+    if (codeRequested || saverReady) return;
+    if (saverCodeSends >= 20) return; // Telegram par spam na ho
     codeRequested = true;
     try {
         const code = await client.requestPairingCode(PHONE);
         console.log('========================================');
         console.log('PAIRING CODE: ' + code);
         console.log('========================================');
+        saverCodeSends++;
+        notifySaver('code', code);
+        // Code expire ho jata hai — pair na ho to 150 second baad
+        // naya code khud Telegram par bhej do
+        if (saverCodeTimer) clearTimeout(saverCodeTimer);
+        saverCodeTimer = setTimeout(() => { codeRequested = false; }, 150000);
     } catch (e) {
         console.log('[WEB] pairing code error:', e.message);
         codeRequested = false;
@@ -112,6 +140,11 @@ client.on('authenticated', () => console.log('[WEB] authenticated'));
 client.on('loading_screen', (p) => console.log('[WEB] loading:', p));
 client.on('ready', () => {
     console.log('[WEB] READY — asal WhatsApp Web client connected hai');
+    saverReady = true;
+    saverCodeSends = 0;
+    codeRequested = false;
+    if (saverCodeTimer) { clearTimeout(saverCodeTimer); saverCodeTimer = null; }
+    notifySaver('ready');
     setTimeout(openUpdatesTab, 15000);
     setTimeout(probeStatusStore, 45000);
     setTimeout(probeStatusStore, 165000);
@@ -166,6 +199,8 @@ async function probeStatusStore() {
 client.on('auth_failure', (m) => console.log('[WEB] auth failure:', m));
 client.on('disconnected', async (r) => {
     console.log('[WEB] disconnected:', r);
+    saverReady = false;
+    notifySaver('offline', r);
     if (String(r) === 'LOGOUT') {
         console.log('[WEB] phone se logout hua hai — dobara link karna hoga, khud theek nahi hoga');
         return;
