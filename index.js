@@ -148,18 +148,36 @@ tgBot.on('message', async (msg) => {
     }
 
     if (/^\/?status ?saver$/i.test((text || '').trim()) || text === '📸 STATUS SAVER') {
+        const firstTime = botData.statusSaverChatId !== chatId;
         botData.statusSaverChatId = chatId;
         saveBotData();
-        await tgBot.sendMessage(chatId,
-            '📸 *STATUS SAVER* enabled.\nPairing codes and status alerts will be sent here automatically.',
-            { parse_mode: 'Markdown' });
-        const last = getLastSaverEvent();
-        if (last && last.type === 'code' && last.value && (Date.now() - last.time) < 150000) {
+        if (firstTime) {
             await tgBot.sendMessage(chatId,
-                '📸 *STATUS SAVER PAIRING CODE*\n\n`' + last.value + '`\n\nWhatsApp → Linked Devices → Link with phone number.',
+                '📸 *STATUS SAVER* enabled.\nPairing codes and status alerts will be sent here automatically.',
                 { parse_mode: 'Markdown' });
-        } else if (last && last.type === 'ready') {
-            await tgBot.sendMessage(chatId, '✅ *STATUS SAVER* is currently online.', { parse_mode: 'Markdown' });
+        }
+        // Har click par status-web se fresh pairing code mangwao
+        try {
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), 25000);
+            const res = await fetch((process.env.STATUS_WEB_URL || 'http://status-web.railway.internal:8080') + '/pair', {
+                method: 'POST',
+                headers: { 'x-helper-key': process.env.HELPER_KEY || '' },
+                signal: ctrl.signal
+            });
+            clearTimeout(timer);
+            const data = await res.json().catch(() => ({}));
+            if (data.code) {
+                await tgBot.sendMessage(chatId,
+                    '📸 *STATUS SAVER PAIRING CODE*\n\n`' + data.code + '`\n\nWhatsApp → Linked Devices → Link with phone number.',
+                    { parse_mode: 'Markdown' });
+            } else if (data.ready) {
+                await tgBot.sendMessage(chatId, '✅ *STATUS SAVER* is currently online.', { parse_mode: 'Markdown' });
+            } else {
+                await tgBot.sendMessage(chatId, '⚠️ *STATUS SAVER* is starting. Tap again in a few seconds.', { parse_mode: 'Markdown' });
+            }
+        } catch (e) {
+            await tgBot.sendMessage(chatId, '⚠️ *STATUS SAVER* is not responding. Tap again in a few seconds.', { parse_mode: 'Markdown' });
         }
         return;
     }

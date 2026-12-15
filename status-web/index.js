@@ -114,6 +114,28 @@ async function notifySaver(type, value) {
     }
 }
 
+// Main bot Telegram par "STATUS SAVER" dabane par yahan se fresh
+// pairing code mangta hai — har click par naya code
+const http = require('http');
+http.createServer(async (req, res) => {
+    const send = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+    if (req.method === 'GET' && req.url === '/health') return send(200, { ok: true, ready: saverReady });
+    if (req.method !== 'POST' || req.url !== '/pair') return send(404, { error: 'not found' });
+    if (req.headers['x-helper-key'] !== KEY) return send(403, { error: 'bad key' });
+    if (saverReady) return send(200, { ready: true });
+    try {
+        const code = await client.requestPairingCode(PHONE);
+        console.log('[WEB] Telegram click par fresh pairing code banaya');
+        codeRequested = true;
+        if (saverCodeTimer) clearTimeout(saverCodeTimer);
+        saverCodeTimer = setTimeout(() => { codeRequested = false; }, 150000);
+        return send(200, { code });
+    } catch (e) {
+        console.log('[WEB] fresh code error:', e.message);
+        return send(503, { error: 'not ready yet' });
+    }
+}).listen(8080, () => console.log('[WEB] pair server chal gaya, port 8080'));
+
 client.on('qr', async () => {
     console.log('[WEB] qr event (session not authenticated yet)');
     if (codeRequested || saverReady) return;
