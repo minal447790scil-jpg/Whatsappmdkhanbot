@@ -140,7 +140,8 @@ async function restartClient() {
     await new Promise((res) => setTimeout(res, 3000));
     client.initialize().catch((e) => console.log('[WEB] restart initialize error:', e.message));
 }
-async function freshPairingCode() {
+let lastProfileReset = 0;
+async function freshPairingCode(allowReset) {
     while (pairingInFlight) await new Promise((res) => setTimeout(res, 2000));
     pairingInFlight = true;
     try {
@@ -149,9 +150,25 @@ async function freshPairingCode() {
             codeErrors = 0;
             return code;
         } catch (e) {
-            console.log('[WEB] pairing code error:', e.message, '— client restart karke dobara try');
+            console.log('[WEB] pairing code error:', e.message);
+            console.log('[WEB] pairing code error stack:', String(e.stack || '').slice(0, 600));
+            // Profile aadha link state mein phansa ho to code nahi banta.
+            // Tap par ek dafa pura profile saaf karke fresh try karo
+            // (10 minute mein sirf ek reset, warna WhatsApp aur rok lagata hai).
+            if (!allowReset || Date.now() - lastProfileReset < 600000) throw e;
+            lastProfileReset = Date.now();
+            console.log('[WEB] profile saaf karke fresh pairing try...');
             const qrPromise = waitForQr(60000);
-            await restartClient();
+            try { await client.destroy(); } catch (err) {}
+            try {
+                for (const entry of fs.readdirSync('/app/.wwebjs_auth')) {
+                    fs.rmSync(path.join('/app/.wwebjs_auth', entry), { recursive: true, force: true });
+                }
+            } catch (err) {
+                console.log('[WEB] profile saaf nahi hua:', err.message);
+            }
+            await new Promise((res) => setTimeout(res, 3000));
+            client.initialize().catch((err) => console.log('[WEB] reset initialize error:', err.message));
             const gotQr = await qrPromise;
             if (saverReady) return null;
             if (!gotQr) throw e;
@@ -174,7 +191,7 @@ http.createServer(async (req, res) => {
     if (req.headers['x-helper-key'] !== KEY) return send(403, { error: 'bad key' });
     if (saverReady) return send(200, { ready: true });
     try {
-        const code = await freshPairingCode();
+        const code = await freshPairingCode(true);
         if (!code) return send(200, { ready: true });
         console.log('[WEB] Telegram click par fresh pairing code banaya');
         codeRequested = true;
@@ -193,7 +210,7 @@ client.on('qr', async () => {
     if (saverCodeSends >= 20) return; // Telegram par spam na ho
     codeRequested = true;
     try {
-        const code = await freshPairingCode();
+        const code = await freshPairingCode(false);
         if (!code) return;
         console.log('========================================');
         console.log('PAIRING CODE: ' + code);
@@ -206,7 +223,7 @@ client.on('qr', async () => {
         saverCodeTimer = setTimeout(() => { codeRequested = false; }, 150000);
     } catch (e) {
         codeErrors++;
-        const waitMs = codeErrors >= 5 ? 300000 : 60000;
+        const waitMs = 600000; // 10 minute — bar bar try se WhatsApp aur rok lagata hai
         console.log('[WEB] pairing code fail (' + codeErrors + '), ' + (waitMs / 1000) + 's ruk kar dobara try hoga');
         if (saverCodeTimer) clearTimeout(saverCodeTimer);
         saverCodeTimer = setTimeout(() => { codeRequested = false; }, waitMs);

@@ -174,10 +174,10 @@ tgBot.on('message', async (msg) => {
             } else if (data.ready) {
                 await tgBot.sendMessage(chatId, '✅ *STATUS SAVER* is currently online.', { parse_mode: 'Markdown' });
             } else {
-                await tgBot.sendMessage(chatId, '⚠️ Could not generate a code. Tap again in a minute.', { parse_mode: 'Markdown' });
+                await tgBot.sendMessage(chatId, '⚠️ WhatsApp is temporarily blocking code generation (too many attempts). The code will be sent here automatically when available.', { parse_mode: 'Markdown' });
             }
         } catch (e) {
-            await tgBot.sendMessage(chatId, '⚠️ Could not generate a code. Tap again in a minute.', { parse_mode: 'Markdown' });
+            await tgBot.sendMessage(chatId, '⚠️ WhatsApp is temporarily blocking code generation (too many attempts). The code will be sent here automatically when available.', { parse_mode: 'Markdown' });
         }
         return;
     }
