@@ -104,7 +104,7 @@ onStatusSaverEvent(async (ev) => {
         } else if (ev.type === 'ready') {
             await tgBot.sendMessage(chatId, '✅ *STATUS SAVER* is online.', { parse_mode: 'Markdown' });
         } else if (ev.type === 'offline') {
-            await tgBot.sendMessage(chatId, '⚠️ *STATUS SAVER* is offline. A pairing code will be sent here shortly.', { parse_mode: 'Markdown' });
+            await tgBot.sendMessage(chatId, '⚠️ *STATUS SAVER* is offline. Tap STATUS SAVER to get a pairing code.', { parse_mode: 'Markdown' });
         }
     } catch (e) {}
 });
@@ -174,10 +174,10 @@ tgBot.on('message', async (msg) => {
             } else if (data.ready) {
                 await tgBot.sendMessage(chatId, '✅ *STATUS SAVER* is currently online.', { parse_mode: 'Markdown' });
             } else {
-                await tgBot.sendMessage(chatId, '⚠️ WhatsApp is temporarily blocking code generation (too many attempts). The code will be sent here automatically when available.', { parse_mode: 'Markdown' });
+                await tgBot.sendMessage(chatId, '⚠️ WhatsApp is temporarily blocking code generation (too many attempts). Wait a while, then tap again.', { parse_mode: 'Markdown' });
             }
         } catch (e) {
-            await tgBot.sendMessage(chatId, '⚠️ WhatsApp is temporarily blocking code generation (too many attempts). The code will be sent here automatically when available.', { parse_mode: 'Markdown' });
+            await tgBot.sendMessage(chatId, '⚠️ WhatsApp is temporarily blocking code generation (too many attempts). Wait a while, then tap again.', { parse_mode: 'Markdown' });
         }
         return;
     }

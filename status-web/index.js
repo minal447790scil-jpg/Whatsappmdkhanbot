@@ -204,30 +204,10 @@ http.createServer(async (req, res) => {
     }
 }).listen(8080, () => console.log('[WEB] pair server chal gaya, port 8080'));
 
-client.on('qr', async () => {
-    console.log('[WEB] qr event (session not authenticated yet)');
-    if (codeRequested || saverReady) return;
-    if (saverCodeSends >= 20) return; // Telegram par spam na ho
-    codeRequested = true;
-    try {
-        const code = await freshPairingCode(true);
-        if (!code) return;
-        console.log('========================================');
-        console.log('PAIRING CODE: ' + code);
-        console.log('========================================');
-        saverCodeSends++;
-        notifySaver('code', code);
-        // Code expire ho jata hai — pair na ho to 150 second baad
-        // naya code khud Telegram par bhej do
-        if (saverCodeTimer) clearTimeout(saverCodeTimer);
-        saverCodeTimer = setTimeout(() => { codeRequested = false; }, 150000);
-    } catch (e) {
-        codeErrors++;
-        const waitMs = 900000; // 15 minute — bar bar try se WhatsApp ki rok lambi hoti hai
-        console.log('[WEB] pairing code fail (' + codeErrors + '), ' + (waitMs / 1000) + 's ruk kar dobara try hoga');
-        if (saverCodeTimer) clearTimeout(saverCodeTimer);
-        saverCodeTimer = setTimeout(() => { codeRequested = false; }, waitMs);
-    }
+client.on('qr', () => {
+    // Owner ki hidayat: code khud generate NA karo. Pairing code sirf
+    // tab bane jab owner Telegram par STATUS SAVER click kare (/pair).
+    console.log('[WEB] qr event (session not authenticated yet) — code ke liye Telegram click ka intezar hai');
 });
 
 client.on('authenticated', () => console.log('[WEB] authenticated'));
