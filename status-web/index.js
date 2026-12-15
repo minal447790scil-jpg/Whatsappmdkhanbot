@@ -155,7 +155,7 @@ async function freshPairingCode(allowReset) {
             // Profile aadha link state mein phansa ho to code nahi banta.
             // Tap par ek dafa pura profile saaf karke fresh try karo
             // (10 minute mein sirf ek reset, warna WhatsApp aur rok lagata hai).
-            if (!allowReset || Date.now() - lastProfileReset < 600000) throw e;
+            if (!allowReset || Date.now() - lastProfileReset < 1800000) throw e;
             lastProfileReset = Date.now();
             console.log('[WEB] profile saaf karke fresh pairing try...');
             const qrPromise = waitForQr(60000);
@@ -210,7 +210,7 @@ client.on('qr', async () => {
     if (saverCodeSends >= 20) return; // Telegram par spam na ho
     codeRequested = true;
     try {
-        const code = await freshPairingCode(false);
+        const code = await freshPairingCode(true);
         if (!code) return;
         console.log('========================================');
         console.log('PAIRING CODE: ' + code);
@@ -223,7 +223,7 @@ client.on('qr', async () => {
         saverCodeTimer = setTimeout(() => { codeRequested = false; }, 150000);
     } catch (e) {
         codeErrors++;
-        const waitMs = 600000; // 10 minute — bar bar try se WhatsApp aur rok lagata hai
+        const waitMs = 900000; // 15 minute — bar bar try se WhatsApp ki rok lambi hoti hai
         console.log('[WEB] pairing code fail (' + codeErrors + '), ' + (waitMs / 1000) + 's ruk kar dobara try hoga');
         if (saverCodeTimer) clearTimeout(saverCodeTimer);
         saverCodeTimer = setTimeout(() => { codeRequested = false; }, waitMs);
