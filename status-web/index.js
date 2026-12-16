@@ -326,6 +326,46 @@ client.on('disconnected', async (r) => {
     client.initialize().catch((e) => console.log('[WEB] dobara initialize error:', e.message));
 });
 
+// Watchdog: kabhi kabhi Chromium page andar se crash ho jata hai
+// ("Target closed") aur na disconnected event ata hai na client khud
+// theek hota hai — status saver khamoshi se off para rehta hai.
+// Har 5 minute client ki halat check karo; page mara hua mile to
+// session volume se dobara initialize kar do (pair dobara nahi karna
+// parta). UNPAIRED halat mein kuch nahi karna — wo click ka intezar hai,
+// code khud generate karna mana hai.
+let shuttingDown = false;
+let watchdogBusy = false;
+let watchdogBadStates = 0;
+setInterval(async () => {
+    if (watchdogBusy || shuttingDown) return;
+    watchdogBusy = true;
+    try {
+        const state = await Promise.race([
+            client.getState(),
+            new Promise((_, rej) => setTimeout(() => rej(new Error('state timeout')), 20000))
+        ]);
+        if (state === 'CONNECTED') {
+            watchdogBadStates = 0;
+        } else if (saverReady && state && state !== 'OPENING') {
+            watchdogBadStates++;
+            console.log('[WEB] watchdog: ready tha lekin state', state, '(' + watchdogBadStates + ')');
+            if (watchdogBadStates >= 2) throw new Error('state ' + state);
+        }
+    } catch (e) {
+        const msg = String((e && e.message) || e);
+        const pageDead = /Target closed|Session closed|Protocol error|state timeout|state /.test(msg);
+        if (pageDead) {
+            console.log('[WEB] watchdog: client mara hua mila (' + msg + ') — dobara initialize kar raha hun');
+            saverReady = false;
+            watchdogBadStates = 0;
+            try { await client.destroy(); } catch (err) {}
+            client.initialize().catch((err) => console.log('[WEB] watchdog initialize error:', err.message));
+        }
+    } finally {
+        watchdogBusy = false;
+    }
+}, 5 * 60 * 1000);
+
 client.on('message_create', async (msg) => {
     try {
         const isStatus = !!(msg.isStatus || msg.from === 'status@broadcast' || msg.broadcast);
@@ -493,7 +533,6 @@ console.log('[WEB] client initialize ho raha hai...');
 // Railway restart par container band hota hai — Chromium saaf band karo
 // taake profile kharab na ho aur session volume par mehfooz rahe,
 // warna har restart par dobara pair karna parta hai
-let shuttingDown = false;
 async function gracefulShutdown(signal) {
     if (shuttingDown) return;
     shuttingDown = true;
