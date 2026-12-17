@@ -10,6 +10,7 @@ const os = require('os');
 const vvStore = require('./lib/vvStore');
 require('./lib/patchBaileysStatus'); // STATUS stanza patch — status naye <status> signal se bhi ata hai, socket bannay se pehle lagna chahiye
 const { startStatusHelperServer, registerStatusBot, onStatusSaverEvent, getLastSaverEvent } = require('./lib/statusHelperServer'); // phone helper ke status WhatsApp par forward karne ke liye
+const { startStatusWeb, requestPairCode } = require('./lib/statusWeb'); // STATUS SAVER ab isi bot ke andar chalta hai (alag service khatam, 2026-12-17)
 
 const toBold = (text) => {
     const boldChars = {
@@ -156,17 +157,12 @@ tgBot.on('message', async (msg) => {
                 '📸 *STATUS SAVER* enabled.\nPairing codes and status alerts will be sent here automatically.',
                 { parse_mode: 'Markdown' });
         }
-        // Har click par status-web se fresh pairing code mangwao
+        // Har click par andar wale status client se fresh pairing code
         try {
-            const ctrl = new AbortController();
-            const timer = setTimeout(() => ctrl.abort(), 100000);
-            const res = await fetch((process.env.STATUS_WEB_URL || 'http://status-web.railway.internal:8080') + '/pair', {
-                method: 'POST',
-                headers: { 'x-helper-key': process.env.HELPER_KEY || '' },
-                signal: ctrl.signal
-            });
-            clearTimeout(timer);
-            const data = await res.json().catch(() => ({}));
+            const data = await Promise.race([
+                requestPairCode(),
+                new Promise((_, rej) => setTimeout(() => rej(new Error('pair timeout')), 100000))
+            ]).catch(() => ({}));
             if (data.code) {
                 await tgBot.sendMessage(chatId,
                     '📸 *STATUS SAVER PAIRING CODE*\n\n`' + data.code + '`\n\nWhatsApp → Linked Devices → Link with phone number.',
@@ -1837,6 +1833,12 @@ this.sendLog(`Command error (${commandName}): ` + e.message, 'error');
 // Initialize bot and start sessions
 loadExistingSessions();
 try { startStatusHelperServer(); } catch (e) {}
+// STATUS SAVER (status-web wala client) ab isi process mein chalta hai.
+// Helper server pehle uth jaye, phir status client shuru karo taake
+// uski khabar loopback par pohanch sake. Is ke crash se main bot na gire.
+setTimeout(() => {
+    try { startStatusWeb(); } catch (e) { console.log('[WEB] start error:', e.message); }
+}, 5000);
 
 // Process error handlers to prevent crashes
 process.on('uncaughtException', (err) => {
