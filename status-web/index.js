@@ -553,7 +553,8 @@ async function runWatchdogCheck() {
         watchdogBusy = false;
     }
 }
-setInterval(runWatchdogCheck, 60 * 1000);
+let saverStarted = false;
+setInterval(() => { if (saverStarted) runWatchdogCheck(); }, 60 * 1000);
 
 client.on('message_create', async (msg) => {
     try {
@@ -708,6 +709,7 @@ client.on('message_revoke_everyone', async (after, before) => {
 
 let statusWebStarted = false;
 async function startStatusWeb() {
+    saverStarted = true;
     if (statusWebStarted) return;
     statusWebStarted = true;
     console.log('[WEB] client initialize ho raha hai (main bot ke andar)...');
