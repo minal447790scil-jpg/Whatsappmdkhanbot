@@ -56,7 +56,7 @@ COPY package*.json ./
 RUN npm install --omit=dev
 # Puppeteer ka matched Chrome wazeh taur par install karo — npm layer
 # cache ho jaye to postinstall dobara nahi chalta aur Chrome gum rehta hai
-RUN npx --yes puppeteer browsers install chrome
+RUN rm -rf /root/.cache/puppeteer && npx --yes puppeteer browsers install chrome
 
 # Copy bot files
 COPY . .
