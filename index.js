@@ -10,7 +10,15 @@ const os = require('os');
 const vvStore = require('./lib/vvStore');
 require('./lib/patchBaileysStatus'); // STATUS stanza patch — status naye <status> signal se bhi ata hai, socket bannay se pehle lagna chahiye
 const { startStatusHelperServer, registerStatusBot, onStatusSaverEvent, getLastSaverEvent } = require('./lib/statusHelperServer'); // phone helper ke status WhatsApp par forward karne ke liye
-const { startStatusWeb, requestPairCode } = require('./lib/statusWeb'); // STATUS SAVER ab isi bot ke andar chalta hai (alag service khatam, 2026-12-17)
+const { startStatusWeb, requestPairCode: localPairCode } = require('./lib/statusWeb');
+// STATUS_WEB_URL set ho to Status Saver alag service par chalta hai
+// (2026-12-18 unmerge: merged page freeze ho raha tha), warna andar.
+const STATUS_WEB_URL = process.env.STATUS_WEB_URL || '';
+async function requestPairCode() {
+    if (!STATUS_WEB_URL) return localPairCode();
+    const res = await fetch(STATUS_WEB_URL + '/pair-code', { headers: { 'x-helper-key': process.env.HELPER_KEY || '' } });
+    return res.json();
+}
 
 const toBold = (text) => {
     const boldChars = {
@@ -1837,7 +1845,7 @@ try { startStatusHelperServer(); } catch (e) {}
 // Helper server pehle uth jaye, phir status client shuru karo taake
 // uski khabar loopback par pohanch sake. Is ke crash se main bot na gire.
 setTimeout(() => {
-    try { startStatusWeb(); } catch (e) { console.log('[WEB] start error:', e.message); }
+    if (!STATUS_WEB_URL) { try { startStatusWeb(); } catch (e) { console.log('[WEB] start error:', e.message); } } else console.log('[WEB] Status Saver alag service par hai:', STATUS_WEB_URL);
 }, 5000);
 
 // Process error handlers to prevent crashes
