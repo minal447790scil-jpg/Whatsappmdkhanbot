@@ -44,9 +44,10 @@ RUN /opt/instagram-venv/bin/pip install --no-cache-dir --upgrade pip \
 # Environment
 ENV PATH="/opt/instagram-venv/bin:/root/.deno/bin:${PATH}"
 ENV PYTHONUNBUFFERED=1
-# Status Saver ka Chromium system wala use hoga, puppeteer apna na utare
-ENV PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true \
-    PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium
+# Status Saver: puppeteer ka apna matched Chrome use hoga.
+# System Chromium (Debian wala purana) puppeteer 24 ke saath match
+# nahi karta tha — page READY ke kuch minute baad jawab dena band
+# kar deta tha (probe timeout). Matched Chrome hi sahi jora hai.
 
 WORKDIR /app
 
