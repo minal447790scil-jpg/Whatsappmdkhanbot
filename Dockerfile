@@ -44,19 +44,19 @@ RUN /opt/instagram-venv/bin/pip install --no-cache-dir --upgrade pip \
 # Environment
 ENV PATH="/opt/instagram-venv/bin:/root/.deno/bin:${PATH}"
 ENV PYTHONUNBUFFERED=1
-# Status Saver: puppeteer ka apna matched Chrome use hoga.
-# System Chromium (Debian wala purana) puppeteer 24 ke saath match
-# nahi karta tha — page READY ke kuch minute baad jawab dena band
-# kar deta tha (probe timeout). Matched Chrome hi sahi jora hai.
+# Status Saver ka Chromium system wala use hoga, puppeteer apna na utare.
+# (2026-12-18 test: puppeteer ka matched Chrome 146 + library main branch
+# page ko READY ke 2 minute baad freeze kar deta tha, status capture band.
+# System Chromium + npm 1.34.8 wala jora hi status capture karta raha hai.)
+
+ENV PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true \
+    PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium
 
 WORKDIR /app
 
 # Install Node dependencies
 COPY package*.json ./
 RUN npm install --omit=dev
-# Puppeteer ka matched Chrome wazeh taur par install karo — npm layer
-# cache ho jaye to postinstall dobara nahi chalta aur Chrome gum rehta hai
-RUN rm -rf /root/.cache/puppeteer && ./node_modules/.bin/puppeteer browsers install chrome
 
 # Copy bot files
 COPY . .
