@@ -33,8 +33,8 @@
   header {
     display:flex; align-items:center; gap:11px;
     padding:calc(10px + env(safe-area-inset-top)) 14px 10px;
-    border-bottom:1px solid rgba(255,255,255,.07);
-    background:rgba(23,17,11,.78); backdrop-filter:blur(14px); z-index:5;
+    border-bottom:none;
+    background:transparent; z-index:5;
   }
   .avatar {
     width:42px; height:42px; border-radius:50%; flex:none;
@@ -87,8 +87,8 @@
   .bot .btime { color:rgba(36,26,16,.5); }
   .bubble:has(img.ph), .bubble:has(.album) { width:fit-content; max-width:min(82%,320px); }
   .bubble img.ph { display:block; width:100%; max-width:none; max-height:420px; object-fit:cover; border-radius:14px; margin-bottom:6px; cursor:pointer; }
-  .album { display:grid; grid-template-columns:1fr 1fr; gap:4px; margin-bottom:6px; }
-  .album img { width:100%; height:132px; object-fit:cover; border-radius:11px; cursor:pointer; }
+  .album { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:6px; }
+  .album img { flex:1 1 46%; min-width:0; height:150px; object-fit:cover; border-radius:11px; cursor:pointer; }
   .docchip {
     display:flex; align-items:center; gap:9px; background:rgba(36,26,16,.12);
     border-radius:12px; padding:9px 11px; margin-bottom:6px; font-size:14px;
@@ -335,7 +335,7 @@ let msgs = [];
 try {
   const raw = JSON.parse(localStorage.getItem("myra_msgs") || "[]");
   msgs = raw.map(m => m && m.r !== undefined
-    ? { role: m.r, text: m.t || "", docs: m.d || [], photoCount: m.p || 0, photos: [], ts: m.ts || Date.now() }
+    ? { role: m.r, text: m.t || "", docs: m.d || [], photoCount: m.p || 0, photos: m.th || [], ts: m.ts || Date.now() }
     : m).filter(m => m && ((m.text || "").trim() || (m.docs || []).length || m.photoCount || (m.photos || []).length));
 } catch (e) { msgs = []; }
 let photos = []; // {dataUrl, b64}
@@ -347,8 +347,12 @@ function toast(t) {
   setTimeout(() => el.classList.remove("show"), 1600);
 }
 function saveMsgs() {
-  const slim = msgs.map(m => ({ r: m.role, t: m.text, d: m.docs || [], p: (m.photos || []).length || m.photoCount || 0, ts: m.ts || Date.now() }));
-  try { localStorage.setItem("myra_msgs", JSON.stringify(slim.slice(-60))); } catch (e) {}
+  const slim = msgs.map(m => ({ r: m.role, t: m.text, d: m.docs || [], p: (m.photos || []).length || m.photoCount || 0, th: m.thumbs || (m.photos || []), ts: m.ts || Date.now() }));
+  const keep = slim.slice(-60);
+  try { localStorage.setItem("myra_msgs", JSON.stringify(keep)); }
+  catch (e) {
+    for (const m of keep) { if (m.th && m.th.length) { m.th = []; try { localStorage.setItem("myra_msgs", JSON.stringify(keep)); return; } catch (e2) {} } }
+  }
 }
 function fmtTime(ts) {
   const d = new Date(ts);
@@ -534,7 +538,11 @@ function fileToPhoto(file) {
       cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
       URL.revokeObjectURL(url);
       const dataUrl = cv.toDataURL("image/jpeg", 0.8);
-      res({ dataUrl, b64: dataUrl.split(",")[1] });
+      const tsc = Math.min(1, 360 / Math.max(cv.width, cv.height));
+      const tc = document.createElement("canvas");
+      tc.width = Math.max(1, Math.round(cv.width * tsc)); tc.height = Math.max(1, Math.round(cv.height * tsc));
+      tc.getContext("2d").drawImage(cv, 0, 0, tc.width, tc.height);
+      res({ dataUrl, thumb: tc.toDataURL("image/jpeg", 0.65), b64: dataUrl.split(",")[1] });
     };
     img.onerror = () => res(null);
     img.src = url;
@@ -583,7 +591,7 @@ async function send() {
   const userMsg = {
     role: "user",
     text: q || (myDocs.length ? "Tell me about these documents — what's in them?" : "Tell me about these photos — what's in them?"),
-    photos: myPhotos.map(p => p.dataUrl), docs: myDocs.map(d => d.name), ts: Date.now()
+    photos: myPhotos.map(p => p.dataUrl), thumbs: myPhotos.map(p => p.thumb || p.dataUrl), docs: myDocs.map(d => d.name), ts: Date.now()
   };
   msgs.push(userMsg);
   const box = $("msgs");
