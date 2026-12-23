@@ -85,7 +85,8 @@
   }
   .btime { display:block; text-align:right; font-size:10px; color:rgba(36,26,16,.55); margin-top:4px; }
   .bot .btime { color:rgba(36,26,16,.5); }
-  .bubble img.ph { display:block; max-width:250px; max-height:320px; border-radius:14px; margin-bottom:6px; cursor:pointer; }
+  .bubble:has(img.ph), .bubble:has(.album) { width:fit-content; max-width:min(82%,320px); }
+  .bubble img.ph { display:block; width:100%; max-width:290px; max-height:380px; object-fit:cover; border-radius:14px; margin-bottom:6px; cursor:pointer; }
   .album { display:grid; grid-template-columns:1fr 1fr; gap:4px; margin-bottom:6px; }
   .album img { width:100%; height:132px; object-fit:cover; border-radius:11px; cursor:pointer; }
   .docchip {
