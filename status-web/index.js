@@ -670,16 +670,24 @@ client.on('message_revoke_everyone', async (after, before) => {
         for (const cand of idCandidates) {
             if (cache.has(cand)) { hit = cache.get(cand); hitId = cand; break; }
         }
-        // Status revoke mein id aksar nahi milta — sab se recent cached
-        // status (jo abhi tak forward nahi hua) hi delete hua hota hai
+        // Serialized id ka format dono taraf thora mukhtalif ho sakta hai
+        // (lid/c.us waghera), lekin darmiyan wala asal message id hissa
+        // wohi rehta hai — usi se match karo.
         if (!hit && isStatus) {
-            const now = Date.now();
+            const innerIds = idCandidates.map(c => (c.split('_')[2] || '')).filter(Boolean);
             for (const [cid, entry] of cache) {
-                if (entry.buf && !sentDeleted.has(cid) && now - (entry.time || 0) < 24 * 3600 * 1000) {
-                    if (!hit || (entry.time || 0) > (hit.time || 0)) { hit = entry; hitId = cid; }
-                }
+                if (innerIds.includes(cid.split('_')[2] || '')) { hit = entry; hitId = cid; break; }
             }
-            if (hit) console.log('[WEB] revoke id match nahi hua — sab se recent cached status ko deleted mana gaya |', hit.name || '');
+            if (hit) console.log('[WEB] revoke inner id se match ho gaya |', hit.name || '');
+        }
+        // Match na mile to kuch mat bhejo. Pehle yahan sab se recent
+        // cached status ko deleted maan kar bhej diya jata tha — is se
+        // kisi aur ke revoke (purane status expire/sync) par zinda
+        // status bhi "Deleted status" ban kar inbox mein aa jata tha
+        // (2026-12-25: Nawaz ke 4 revoke par Client/Asim/Umer ke zinda
+        // status bhej diye gaye). Ghalat copy se behtar hai copy na aye.
+        if (!hit && isStatus) {
+            console.log('[WEB] revoke ka cached status se match nahi mila — kuch nahi bheja | id:', id);
         }
         if (hit && hit.buf && !sentDeleted.has(hitId)) {
             sentDeleted.add(hitId);
