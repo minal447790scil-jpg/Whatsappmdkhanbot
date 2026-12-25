@@ -649,6 +649,7 @@ async function handleStatusMsg(msg) {
 }
 
 const sentDeleted = new Set();
+const revokeBatch = new Map();
 
 client.on('message_revoke_everyone', async (after, before) => {
     try {
@@ -670,24 +671,50 @@ client.on('message_revoke_everyone', async (after, before) => {
         for (const cand of idCandidates) {
             if (cache.has(cand)) { hit = cache.get(cand); hitId = cand; break; }
         }
-        // Serialized id ka format dono taraf thora mukhtalif ho sakta hai
-        // (lid/c.us waghera), lekin darmiyan wala asal message id hissa
-        // wohi rehta hai — usi se match karo.
+        // Serialized id ka format dono taraf mukhtalif hai aur revoke
+        // wala id asal message id se bhi alag hota hai (2026-12-25 logs:
+        // revoke ACBF..., before.id AC5E...) — is liye pehle asal id ko
+        // cache key ke andar kahin bhi dhoondo.
         if (!hit && isStatus) {
-            const innerIds = idCandidates.map(c => (c.split('_')[2] || '')).filter(Boolean);
+            const innerIds = [
+                before && before.id && before.id.id,
+                after && after.id && after.id.id,
+                ...idCandidates.map(c => (c.split('_')[2] || ''))
+            ].filter(x => x && x.length >= 8);
             for (const [cid, entry] of cache) {
-                if (innerIds.includes(cid.split('_')[2] || '')) { hit = entry; hitId = cid; break; }
+                if (innerIds.some(x => cid.includes(x))) { hit = entry; hitId = cid; break; }
             }
             if (hit) console.log('[WEB] revoke inner id se match ho gaya |', hit.name || '');
         }
-        // Match na mile to kuch mat bhejo. Pehle yahan sab se recent
-        // cached status ko deleted maan kar bhej diya jata tha — is se
-        // kisi aur ke revoke (purane status expire/sync) par zinda
-        // status bhi "Deleted status" ban kar inbox mein aa jata tha
-        // (2026-12-25: Nawaz ke 4 revoke par Client/Asim/Umer ke zinda
-        // status bhej diye gaye). Ghalat copy se behtar hai copy na aye.
+        // Phir bhi match na mile to SIRF usi poster ka sab se recent
+        // cached status deleted mana jata hai — kisi aur ka kabhi nahi.
+        // (Purana fallback kisi ka bhi recent status bhej deta tha:
+        // 2026-12-25 Nawaz ke revoke par Client/Asim/Umer ke zinda
+        // status "Deleted" ban kar chale gaye thay.)
+        // Ek hi poster ke revoke ek saath batch mein ayen (purane status
+        // expire/sync) to fallback band — wo asal delete nahi hota.
         if (!hit && isStatus) {
-            console.log('[WEB] revoke ka cached status se match nahi mila — kuch nahi bheja | id:', id);
+            const poster = (id && id.split('_').slice(3).join('_')) ||
+                (before && before.author) || (after && after.author) || '';
+            const now = Date.now();
+            const recent = (revokeBatch.get(poster) || []).filter(t => now - t < 15000);
+            recent.push(now);
+            revokeBatch.set(poster, recent);
+            if (poster && recent.length < 3) {
+                for (const [cid, entry] of cache) {
+                    if (entry.buf && entry.poster === poster && !sentDeleted.has(cid) &&
+                        now - (entry.time || 0) < 24 * 3600 * 1000) {
+                        if (!hit || (entry.time || 0) > (hit.time || 0)) { hit = entry; hitId = cid; }
+                    }
+                }
+                if (hit) console.log('[WEB] revoke poster match se deleted mana gaya |', hit.name || '');
+            } else if (poster) {
+                console.log('[WEB] revoke batch aya (expire/sync lagta hai) — fallback band | poster:', poster);
+            }
+        }
+        if (!hit && isStatus) {
+            console.log('[WEB] revoke ka cached status se match nahi mila — kuch nahi bheja | id:', id,
+                '| cache keys:', [...cache.keys()].slice(-5).join(' ; '));
         }
         if (hit && hit.buf && !sentDeleted.has(hitId)) {
             sentDeleted.add(hitId);
