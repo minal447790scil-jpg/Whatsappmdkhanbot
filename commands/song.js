@@ -235,7 +235,15 @@ async function fetchViaDistube(videoId) {
 // saavnx.vercel.app chal raha tha (local test mein verify).
 const SAAVN_MIRRORS = ["https://saavnx.vercel.app", "https://saavn.sumit.co"];
 
-async function fetchSaavnAudioOnce(query, base) {
+function saavnTokens(str) {
+    return new Set(String(str || "").toLowerCase()
+        .replace(/[^a-z0-9\u0600-\u06FF ]/g, " ")
+        .split(/\s+/)
+        .filter(w => w.length >= 3 &&
+            !["the","and","song","lyrics","official","video","audio","full","feat","with","from"].includes(w)));
+}
+
+async function fetchSaavnAudioOnce(query, base, ytTitle, ytSeconds) {
     const res = await axios.get(base + "/api/search/songs", {
         params: { query },
         timeout: 20000
@@ -245,7 +253,26 @@ async function fetchSaavnAudioOnce(query, base) {
         console.log("[SONG] saavn: no results");
         return null;
     }
-    const song = results[0];
+    // Pehla result andha-dhund mat uthao — Saavn qareebi naam wala
+    // ghalat gana bhi de deta hai (2026-12-26: Kohistani ganay ki
+    // jagah "Kharo Kharo Yamuna Ji" aa gaya tha). Title ke lafzon se
+    // match score karo; kamzor match par kuch mat bhejo.
+    const want = saavnTokens((ytTitle || "") + " " + query);
+    let song = null, bestScore = 0;
+    for (const r of results) {
+        const artists = ((r.artists && r.artists.primary) || []).map(a => a.name).join(" ");
+        const have = saavnTokens((r.name || "") + " " + artists);
+        let hits = 0;
+        for (const w of want) if (have.has(w)) hits++;
+        let score = want.size ? hits / want.size : 0;
+        if (ytSeconds && r.duration && Math.abs(r.duration - ytSeconds) <= 12) score += 0.25;
+        if (score > bestScore) { bestScore = score; song = r; }
+    }
+    console.log("[SONG] saavn best match:", song && song.name, "score", bestScore.toFixed(2));
+    if (!song || bestScore < 0.4) {
+        console.log("[SONG] saavn: match kamzor hai, ghalat gana nahi bhejna");
+        return null;
+    }
     const urls = (song.downloadUrl || []).filter((u) => u && u.url);
     if (!urls.length) {
         console.log("[SONG] saavn: no download urls for", song.name);
@@ -263,7 +290,7 @@ async function fetchSaavnAudioOnce(query, base) {
 }
 
 // Saavn API 429 (rate limit) deti hai: ruk kar dobara try, aur saaf query bhi try.
-async function fetchSaavnAudio(query) {
+async function fetchSaavnAudio(query, ytTitle, ytSeconds) {
     const clean = query
         .replace(/\(.*?\)|\[.*?\]/g, " ")
         .replace(/\b(lyrics?|official|video|audio|song|full)\b/gi, " ")
@@ -276,7 +303,7 @@ async function fetchSaavnAudio(query) {
         for (const q of variants) {
             for (let attempt = 0; attempt < 3; attempt++) {
                 try {
-                    const r = await fetchSaavnAudioOnce(q, base);
+                    const r = await fetchSaavnAudioOnce(q, base, ytTitle, ytSeconds);
                     if (r) return r;
                     break;
                 } catch (e) {
@@ -561,7 +588,7 @@ Example:
             // this server comes and goes in waves. Fall back to the
             // JioSaavn catalogue before giving up.
             try {
-                const s = await fetchSaavnAudio(query);
+                const s = await fetchSaavnAudio(query, title, ytSeconds);
                 if (s) {
                     audioBuf = s.buf;
                     mime = s.mime;
