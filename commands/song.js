@@ -229,8 +229,14 @@ async function fetchViaDistube(videoId) {
 // Fallback source: the JioSaavn catalogue (via the public saavn API,
 // which fetches from its own servers). Most songs this bot is asked
 // for — Pakistani/Indian tracks — are on JioSaavn in 320kbps quality.
-async function fetchSaavnAudioOnce(query) {
-    const res = await axios.get("https://saavn.sumit.co/api/search/songs", {
+// Ek mirror 429 (rate limit) de to dusra darwaza try karo — dono
+// sumitkolhe/jiosaavn-api ke hi public deployments hain, jawab ka
+// format ek jaisa hai. 2026-12-26: saavn.sumit.co 429 de raha tha,
+// saavnx.vercel.app chal raha tha (local test mein verify).
+const SAAVN_MIRRORS = ["https://saavnx.vercel.app", "https://saavn.sumit.co"];
+
+async function fetchSaavnAudioOnce(query, base) {
+    const res = await axios.get(base + "/api/search/songs", {
         params: { query },
         timeout: 20000
     });
@@ -266,23 +272,28 @@ async function fetchSaavnAudio(query) {
     const variants = [query];
     if (clean && clean !== query) variants.push(clean);
     let lastErr = null;
-    for (const q of variants) {
-        for (let attempt = 0; attempt < 3; attempt++) {
-            try {
-                const r = await fetchSaavnAudioOnce(q);
-                if (r) return r;
-                break;
-            } catch (e) {
-                lastErr = e;
-                const st = e.response && e.response.status;
-                console.log("[SONG] saavn retry", attempt + 1, "status:", st || e.message);
-                if (!st || st === 429 || st >= 500) {
-                    await new Promise((res) => setTimeout(res, 2000 * (attempt + 1)));
-                    continue;
+    for (const base of SAAVN_MIRRORS) {
+        for (const q of variants) {
+            for (let attempt = 0; attempt < 3; attempt++) {
+                try {
+                    const r = await fetchSaavnAudioOnce(q, base);
+                    if (r) return r;
+                    break;
+                } catch (e) {
+                    lastErr = e;
+                    const st = e.response && e.response.status;
+                    console.log("[SONG] saavn retry", attempt + 1, "mirror:", base, "status:", st || e.message);
+                    if (st === 429) break; // ye mirror thak gaya, dusra try karo
+                    if (!st || st >= 500) {
+                        await new Promise((res) => setTimeout(res, 3000 * Math.pow(2, attempt)));
+                        continue;
+                    }
+                    break;
                 }
-                break;
             }
         }
+        // Agle mirror se pehle thora saans — rate limit ko aur na uksao
+        await new Promise((res) => setTimeout(res, 3000));
     }
     if (lastErr) throw lastErr;
     return null;
