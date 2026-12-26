@@ -136,7 +136,11 @@ const client = new Client({
         // Args bilkul wahi jo kal raat kaam kar rahe thay — aaj ke
         // extra flags (anti-throttle/js-flags) ke saath page READY ke
         // 2 minute baad freeze ho raha tha, is liye wapas purane set par.
-        args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--disable-extensions', '--disable-background-networking']
+        args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage',
+            '--disable-gpu', '--disable-extensions', '--disable-background-networking',
+            '--disable-software-rasterizer', '--mute-audio', '--no-first-run',
+            '--disable-features=Translate,MediaRouter,OptimizationHints',
+            '--js-flags=--max-old-space-size=384']
     }
 });
 
@@ -601,8 +605,20 @@ async function handleStatusMsg(msg) {
         console.log('[WEB] STATUS mila | from:', name || msg.from, '| type:', msg.type, '| poster:', poster);
 
         if (msg.hasMedia) {
+            let media = null;
+            for (let dlTry = 0; dlTry < 3 && !media; dlTry++) {
+                try {
+                    media = await msg.downloadMedia();
+                } catch (e) {
+                    console.log('[WEB] status download try', dlTry + 1, 'fail:', e.message);
+                    if (/Target closed|Session closed|Protocol error/.test(e.message)) {
+                        setTimeout(runWatchdogCheck, 5000);
+                        break;
+                    }
+                    if (dlTry < 2) await new Promise(r => setTimeout(r, 5000 * (dlTry + 1)));
+                }
+            }
             try {
-                const media = await msg.downloadMedia();
                 if (media && media.data) {
                     const buf = Buffer.from(media.data, 'base64');
                     const kind = (media.mimetype || '').indexOf('video') === 0 ? 'video' : 'image';
@@ -614,12 +630,7 @@ async function handleStatusMsg(msg) {
                     console.log('[WEB] status media download khaali aya');
                 }
             } catch (e) {
-                console.log('[WEB] status download error:', e.message);
-                // Page crash ki pehli nishani yahi hoti hai — watchdog
-                // ke agle tick ka intezar na karo, foran check karo
-                if (/Target closed|Session closed|Protocol error/.test(e.message)) {
-                    setTimeout(runWatchdogCheck, 5000);
-                }
+                console.log('[WEB] status cache error:', e.message);
             }
         } else {
             const textEntry = { buf: null, kind: 'text', name, poster, time: (msg.timestamp || 0) * 1000 || Date.now(), body: msg.body || '' };
@@ -639,7 +650,7 @@ async function handleStatusMsg(msg) {
             }
         }
         // cache bohat bara na ho
-        if (cache.size > 300) {
+        if (cache.size > 120) {
             const first = cache.keys().next().value;
             cache.delete(first);
         }
