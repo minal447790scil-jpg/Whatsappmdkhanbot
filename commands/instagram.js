@@ -334,15 +334,26 @@ async function instagramCommand(sock, chatId, message) {
                     } else if (hex.slice(8, 16) === "66747970") { // ftyp = mp4
                         isImage = false;
                     }
+                    // WebP pic WhatsApp par aksar ek hi dikhti hai /
+                    // baqi khamoshi se gir jati hain — JPEG bana kar bhejo
+                    let sendBuf = buf;
+                    if (isImage) {
+                        try {
+                            const sharp = require("sharp");
+                            sendBuf = await sharp(buf).jpeg({ quality: 92 }).toBuffer();
+                        } catch (e) {
+                            console.log("[IG] jpeg convert fail, asal buffer:", e.message);
+                        }
+                    }
                     await sock.sendMessage(
                         chatId,
                         isImage
                             ? {
-                                  image: buf,
+                                  image: sendBuf,
                                   caption: "✅ *DOWNLOADED BY SALMAN KHAN*"
                               }
                             : {
-                                  video: buf,
+                                  video: sendBuf,
                                   mimetype: "video/mp4",
                                   caption: "✅ *DOWNLOADED BY SALMAN KHAN*"
                               },
@@ -372,6 +383,7 @@ async function instagramCommand(sock, chatId, message) {
                 }
 
                 sent++;
+                await new Promise(r => setTimeout(r, 1200));
             } catch (err) {
                 console.error("[IG] Failed to send media:", err);
             }
