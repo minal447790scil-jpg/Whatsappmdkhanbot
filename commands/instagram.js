@@ -38,7 +38,44 @@ function withTimeout(promise, ms, name) {
     ]).finally(() => clearTimeout(timer));
 }
 
+// Carousel ki saari pics scrapers nahi dete (sirf pehli pic ke
+// size ate hain) — Instagram ke apne embed page mein sidecar
+// ke saare children display_url ke saath hote hain, wahan se lo.
+async function fetchFromEmbed(cleanUrl) {
+    const m = cleanUrl.match(/instagram\.com\/(?:p|reel|tv)\/([A-Za-z0-9_-]+)/i);
+    if (!m) throw new Error("embed: shortcode nahi mila");
+    const res = await axios.get(
+        "https://www.instagram.com/p/" + m[1] + "/embed/captioned/",
+        { headers: { "User-Agent": "Mozilla/5.0" }, timeout: 20000 }
+    );
+    let html = String(res.data).split('\\"').join('"');
+    const i = html.indexOf("edge_sidecar_to_children");
+    if (i < 0) throw new Error("embed: sidecar nahi (single media?)");
+    const seg = html.slice(i, i + 400000);
+    const re = /"shortcode":"([^"]+)","is_video":(true|false),"display_url":"([^"]+)"/g;
+    const seen = new Map();
+    let hit;
+    while ((hit = re.exec(seg)) !== null) {
+        if (!seen.has(hit[1])) {
+            let url = hit[3].replace(/\\+\//g, "/").replace(/\\u0025/g, "%");
+            seen.set(hit[1], { url, type: hit[2] === "true" ? "video" : "image" });
+        }
+    }
+    const items = [...seen.values()].slice(0, 10);
+    if (!items.length) throw new Error("embed: koi child nahi mila");
+    console.log("[IG] embed: carousel ke", items.length, "items mile");
+    return items;
+}
+
 async function fetchInstagramMedia(cleanUrl) {
+    if (/instagram\.com\/p\//i.test(cleanUrl)) {
+        try {
+            return await withTimeout(fetchFromEmbed(cleanUrl), 25000, "embed");
+        } catch (e) {
+            console.log("[IG] embed fail, scrapers par jao:", e.message);
+        }
+    }
+
     const fromVidly = (async () => {
         const info = await withTimeout(getInfo(cleanUrl), 30000, "vidly");
         const direct = info?.highQuality || info?.lowQuality;
