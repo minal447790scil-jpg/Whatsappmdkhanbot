@@ -70,8 +70,18 @@ async function fetchInstagramMedia(cleanUrl) {
         });
 
         if (valid.length) {
-            console.log("[IG] igdl2: valid media mila (race winner)");
-            return valid;
+            // Photo carousel mein har pic ke kai size ate hain
+            // (2026-12-28 test: 5 pics x 5 size = 25 items, type
+            // bhi nahi hota) — thumbnail se dedupe, har pic ka
+            // aakhri (sab se bara) version rakho.
+            const byThumb = new Map();
+            for (const it of valid) {
+                const key = it.thumbnail || it.url;
+                byThumb.set(key, it);
+            }
+            const deduped = [...byThumb.values()].slice(0, 10);
+            console.log("[IG] igdl2: valid media mila (race winner)", valid.length, "-> dedupe", deduped.length);
+            return deduped;
         }
 
         throw new Error("igdl2: koi valid media nahi");
@@ -166,8 +176,27 @@ async function instagramCommand(sock, chatId, message) {
             );
         }
 
-        // Keep the original URL and query parameters for testing.
-        const cleanUrl = parsedUrl.toString();
+        // /share/ wala link asal post par redirect hota hai — scrapers
+        // ko asal /p/ ya /reel/ URL do, share wala nahi.
+        let cleanUrl = parsedUrl.toString();
+        if (/\/share\//i.test(parsedUrl.pathname)) {
+            try {
+                const r = await axios.get(cleanUrl, {
+                    maxRedirects: 0,
+                    validateStatus: () => true,
+                    headers: { "User-Agent": "Mozilla/5.0" },
+                    timeout: 15000
+                });
+                if (r.headers && r.headers.location) {
+                    const loc = new URL(r.headers.location, cleanUrl);
+                    loc.search = "";
+                    cleanUrl = loc.toString();
+                    console.log("[IG] share link resolve ho gaya:", cleanUrl);
+                }
+            } catch (e) {
+                console.log("[IG] share resolve fail, asal link hi use hoga:", e.message);
+            }
+        }
 
         await sock.sendMessage(chatId, {
             react: { text: "📥", key: message.key }
@@ -284,7 +313,7 @@ async function instagramCommand(sock, chatId, message) {
                     continue;
                 }
 
-                const isImage =
+                let isImage =
                     mediaType.includes("image") ||
                     /\.(jpe?g|png|webp)(?:[?#]|$)/i.test(mediaUrl);
 
@@ -297,6 +326,14 @@ async function instagramCommand(sock, chatId, message) {
                 let delivered = false;
                 try {
                     const buf = await fetchBuffer(mediaUrl);
+                    // Magic bytes: JPEG FFD8, PNG 89504E47, WebP RIFF....WEBP
+                    const hex = buf.slice(0, 12).toString("hex");
+                    if (hex.startsWith("ffd8") || hex.startsWith("89504e47") ||
+                        (hex.startsWith("52494646") && hex.slice(16, 24) === "57454250")) {
+                        isImage = true;
+                    } else if (hex.slice(8, 16) === "66747970") { // ftyp = mp4
+                        isImage = false;
+                    }
                     await sock.sendMessage(
                         chatId,
                         isImage
