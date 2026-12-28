@@ -273,6 +273,7 @@ async function instagramCommand(sock, chatId, message) {
         }
 
         let sent = 0;
+        const sentHashes = new Set();
 
         for (const media of mediaList) {
             try {
@@ -336,6 +337,14 @@ async function instagramCommand(sock, chatId, message) {
                     }
                     // WebP pic WhatsApp par aksar ek hi dikhti hai /
                     // baqi khamoshi se gir jati hain — JPEG bana kar bhejo
+                    // Ek hi pic ke kai size ate hain — content hash se
+                    // duplicate roko, warna wohi pic bar bar jati hai
+                    const hash = require("crypto").createHash("md5").update(buf).digest("hex");
+                    if (sentHashes.has(hash)) {
+                        console.log("[IG] duplicate pic skip");
+                        continue;
+                    }
+                    sentHashes.add(hash);
                     let sendBuf = buf;
                     if (isImage) {
                         try {
